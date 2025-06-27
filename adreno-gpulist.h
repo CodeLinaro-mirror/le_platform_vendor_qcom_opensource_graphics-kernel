@@ -2851,7 +2851,7 @@ static const struct adreno_gen7_core adreno_gpu_core_gen7_15_0 = {
 		.compatible = "qcom,adreno-gpu-gen7-15-0",
 		.features = ADRENO_APRIV | ADRENO_IOCOHERENT | ADRENO_IFPC |
 			ADRENO_PREEMPTION | ADRENO_L3_VOTE | ADRENO_DMS |
-			ADRENO_CONTENT_PROTECTION | ADRENO_ACD,
+			ADRENO_CONTENT_PROTECTION | ADRENO_ACD | ADRENO_BCL,
 		.gpudev = &adreno_gen7_gmu_gpudev.base,
 		.perfcounters = &adreno_gen7_2_0_perfcounters,
 		.uche_gmem_alignment = SZ_16M,
@@ -2876,6 +2876,7 @@ static const struct adreno_gen7_core adreno_gpu_core_gen7_15_0 = {
 	.gen7_snapshot_block_list = &gen7_15_0_snapshot_block_list,
 	.preempt_level = 1,
 	.fast_bus_hint = true,
+	.bcl_data = 1,
 };
 
 extern const struct gen7_snapshot_block_list gen7_17_0_snapshot_block_list;

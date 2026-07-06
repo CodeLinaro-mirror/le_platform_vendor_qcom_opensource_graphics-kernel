@@ -1951,6 +1951,7 @@ static int adreno_pm_resume(struct device *dev)
 		struct kgsl_iommu *iommu = &device->mmu.iommu;
 		int status = kgsl_set_smmu_aperture(device, &iommu->user_context);
 
+		gmu_core_dev_force_first_boot(device);
 		if (status)
 			return status;
 

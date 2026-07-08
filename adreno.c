@@ -4546,7 +4546,21 @@ static struct platform_driver adreno_platform_driver = {
 
 static int __init kgsl_3d_init(void)
 {
+	struct device_node *node = of_find_matching_node(NULL, adreno_match_table);
+	bool gpu_present = of_device_is_available(node);
 	int ret;
+
+	of_node_put(node);
+
+	/*
+	 * GPU and no-GPU SKUs may share a common image and differ only
+	 * by DTSI. When the kgsl-3d0 node is absent or disabled, skip
+	 * KGSL bring-up to avoid holding GPU-specific resources.
+	 * Return 0 to allow msm_kgsl to load and keep its exported
+	 * symbols available to dependent drivers.
+	 */
+	if (!gpu_present)
+		return 0;
 
 	ret = kgsl_core_init();
 	if (ret)
@@ -4571,6 +4585,13 @@ static int __init kgsl_3d_init(void)
 
 static void __exit kgsl_3d_exit(void)
 {
+	struct device_node *node = of_find_matching_node(NULL, adreno_match_table);
+	bool gpu_present = of_device_is_available(node);
+
+	of_node_put(node);
+	if (!gpu_present)
+		return;
+
 	platform_driver_unregister(&adreno_platform_driver);
 	gmu_core_unregister();
 	kgsl_mmu_exit();

@@ -177,6 +177,8 @@
 #define KGSL_MEMFLAGS_UNMAPPED_GUARD_PAGES_MASK \
 	(0xFULL << KGSL_MEMFLAGS_UNMAPPED_GUARD_PAGES_SHIFT)
 
+#define KGSL_MEMFLAGS_DUAL_GPUADDR    (1ULL << 40)
+
 /* Memory types for which allocations are made */
 #define KGSL_MEMTYPE_MASK		0x0000FF00
 #define KGSL_MEMTYPE_SHIFT		8
@@ -1450,7 +1452,8 @@ struct kgsl_gpu_event_fence {
  * @size: Size of the object
  * @va_len: VA size of the object
  * @va_addr: Virtual address of the object (if it is mapped)
- * id - GPU object ID of the object to query
+ * @id: GPU object ID of the object to query
+ * @gpuaddr2: Second GPU address of the object
  */
 struct kgsl_gpuobj_info {
 	__u64 gpuaddr;
@@ -1458,7 +1461,10 @@ struct kgsl_gpuobj_info {
 	__u64 size;
 	__u64 va_len;
 	__u64 va_addr;
-	unsigned int id;
+	__u32 id;
+/* private: Padding for 64 bit compatibility */
+	__u32 padding;
+	__u64 gpuaddr2;
 };
 
 #define IOCTL_KGSL_GPUOBJ_INFO \

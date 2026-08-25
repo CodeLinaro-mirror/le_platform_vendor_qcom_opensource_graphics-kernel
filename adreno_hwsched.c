@@ -2849,6 +2849,7 @@ static void adreno_hwsched_hint_missed_deadline(struct kgsl_context *context, u3
 	struct kgsl_device *device = context->device;
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	const struct adreno_hwsched_ops *hwsched_ops = adreno_dev->hwsched.hwsched_ops;
+	const char *comm = _context_comm(context);
 
 	/* Return early if fence deadline boost is not supported */
 	if (!hwsched_ops->notify_deadline_boost || !device->fence_deadline_boost)
@@ -2872,7 +2873,7 @@ static void adreno_hwsched_hint_missed_deadline(struct kgsl_context *context, u3
 			return;
 
 		trace_kgsl_missed_deadline(context->id, timestamp, 0);
-		hwsched_ops->notify_deadline_boost(adreno_dev, context->id);
+		hwsched_ops->notify_deadline_boost(adreno_dev, context->id, comm);
 		device->prev_deadline_ktime = now;
 	} else if (ktime_after(deadline, device->prev_missed_deadline)) {
 		/*
@@ -2887,7 +2888,7 @@ static void adreno_hwsched_hint_missed_deadline(struct kgsl_context *context, u3
 			return;
 
 		trace_kgsl_missed_deadline(context->id, timestamp, ktime_to_ns(deadline));
-		hwsched_ops->notify_deadline_boost(adreno_dev, context->id);
+		hwsched_ops->notify_deadline_boost(adreno_dev, context->id, comm);
 		device->prev_missed_deadline = deadline;
 	}
 }

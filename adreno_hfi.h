@@ -1275,6 +1275,8 @@ struct hfi_msg_deadline_boost {
 	u32 version;
 	/** @ctx_id: Context id of the context owning the dma fence that expred */
 	u32 ctx_id;
+	/** @comm: Command name of the process that owns ctx_id */
+	char comm[16];
 } __packed;
 
 /* H2F */

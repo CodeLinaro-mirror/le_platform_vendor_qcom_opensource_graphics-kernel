@@ -1930,7 +1930,8 @@ static void gen8_hwsched_set_tuning_param(struct adreno_device *adreno_dev, u32 
 	}
 }
 
-static void gen8_hwsched_notify_deadline_boost(struct adreno_device *adreno_dev, u32 ctx_id)
+static void gen8_hwsched_notify_deadline_boost(struct adreno_device *adreno_dev, u32 ctx_id,
+		const char *comm)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 
@@ -1938,7 +1939,7 @@ static void gen8_hwsched_notify_deadline_boost(struct adreno_device *adreno_dev,
 
 	/* If GMU is up, send the HFI */
 	if (device->state == KGSL_STATE_ACTIVE)
-		gen8_hwsched_send_deadline_boost(adreno_dev, ctx_id);
+		gen8_hwsched_send_deadline_boost(adreno_dev, ctx_id, comm);
 
 	kgsl_mutex_unlock(&device->mutex);
 }

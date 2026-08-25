@@ -575,6 +575,8 @@ static int kgsl_mem_entry_attach_and_map(struct kgsl_device *device,
 
 	kgsl_memfree_purge(memdesc->pagetable, memdesc->gpuaddr,
 		memdesc->size);
+	if (kgsl_memdesc_is_shadow_mapped(memdesc))
+		kgsl_memfree_purge(memdesc->pagetable, memdesc->gpuaddr2, memdesc->size);
 
 	return ret;
 }
@@ -1945,7 +1947,9 @@ static long kgsl_prop_query_capabilities(struct kgsl_device_private *dev_priv,
 static long kgsl_get_gpu_va64_size(struct kgsl_device_private *dev_priv,
 		struct kgsl_device_getproperty *param)
 {
-	u64 va_size = KGSL_IOMMU_VA_END64 - KGSL_IOMMU_VA_BASE64;
+	struct kgsl_device *device = dev_priv->device;
+	struct kgsl_mmu *mmu = &device->mmu;
+	u64 va_size = KGSL_IOMMU_VA_END64(mmu) - KGSL_IOMMU_VA_BASE64(mmu);
 
 	if (param->sizebytes != sizeof(va_size))
 		return -EINVAL;
@@ -2731,15 +2735,24 @@ long kgsl_ioctl_drawctxt_destroy(struct kgsl_device_private *dev_priv,
 
 long gpumem_free_entry(struct kgsl_mem_entry *entry)
 {
+	struct kgsl_memdesc *memdesc = &entry->memdesc;
+
 	if (!kgsl_mem_entry_set_pend(entry))
 		return -EBUSY;
 
 	trace_kgsl_mem_free(entry);
 	kgsl_memfree_add(pid_nr(entry->priv->pid),
-			entry->memdesc.pagetable ?
-				entry->memdesc.pagetable->name : 0,
-			entry->memdesc.gpuaddr, entry->memdesc.size,
-			entry->memdesc.flags);
+			memdesc->pagetable ?
+				memdesc->pagetable->name : 0,
+			memdesc->gpuaddr, memdesc->size,
+			memdesc->flags);
+
+	if (kgsl_memdesc_is_shadow_mapped(memdesc))
+		kgsl_memfree_add(pid_nr(entry->priv->pid),
+				memdesc->pagetable ?
+					memdesc->pagetable->name : 0,
+				memdesc->gpuaddr2, memdesc->size,
+				memdesc->flags);
 
 	kgsl_mem_entry_put(entry);
 
@@ -2751,6 +2764,7 @@ static void gpumem_free_func(struct kgsl_device *device,
 {
 	struct kgsl_context *context = group->context;
 	struct kgsl_mem_entry *entry = priv;
+	struct kgsl_memdesc *memdesc = &entry->memdesc;
 	unsigned int timestamp;
 
 	kgsl_readtimestamp(device, context, KGSL_TIMESTAMP_RETIRED, &timestamp);
@@ -2759,10 +2773,17 @@ static void gpumem_free_func(struct kgsl_device *device,
 	trace_kgsl_mem_timestamp_free(device, entry, KGSL_CONTEXT_ID(context),
 		timestamp, 0);
 	kgsl_memfree_add(pid_nr(entry->priv->pid),
-			entry->memdesc.pagetable ?
-				entry->memdesc.pagetable->name : 0,
-			entry->memdesc.gpuaddr, entry->memdesc.size,
-			entry->memdesc.flags);
+			memdesc->pagetable ?
+				memdesc->pagetable->name : 0,
+			memdesc->gpuaddr, memdesc->size,
+			memdesc->flags);
+
+	if (kgsl_memdesc_is_shadow_mapped(memdesc))
+		kgsl_memfree_add(pid_nr(entry->priv->pid),
+				memdesc->pagetable ?
+					memdesc->pagetable->name : 0,
+				memdesc->gpuaddr2, memdesc->size,
+				memdesc->flags);
 
 	kgsl_mem_entry_put_deferred(entry);
 }
@@ -2853,13 +2874,21 @@ static long gpuobj_free_on_timestamp(struct kgsl_device_private *dev_priv,
 static bool gpuobj_free_fence_func(void *priv)
 {
 	struct kgsl_mem_entry *entry = priv;
+	struct kgsl_memdesc *memdesc = &entry->memdesc;
 
 	trace_kgsl_mem_free(entry);
 	kgsl_memfree_add(pid_nr(entry->priv->pid),
-			entry->memdesc.pagetable ?
-				entry->memdesc.pagetable->name : 0,
-			entry->memdesc.gpuaddr, entry->memdesc.size,
-			entry->memdesc.flags);
+			memdesc->pagetable ?
+				memdesc->pagetable->name : 0,
+			memdesc->gpuaddr, memdesc->size,
+			memdesc->flags);
+
+	if (kgsl_memdesc_is_shadow_mapped(memdesc))
+		kgsl_memfree_add(pid_nr(entry->priv->pid),
+				memdesc->pagetable ?
+					memdesc->pagetable->name : 0,
+				memdesc->gpuaddr2, memdesc->size,
+				memdesc->flags);
 
 	kgsl_mem_entry_put_deferred(entry);
 	return true;
@@ -3130,6 +3159,7 @@ static int kgsl_setup_anon_useraddr(struct kgsl_device *device, struct kgsl_page
 			return ret;
 
 		entry->memdesc.gpuaddr = (uint64_t) hostptr;
+		entry->memdesc.gpuaddr2 = entry->memdesc.gpuaddr;
 	}
 
 	ret =  memdesc_sg_virt(device, &entry->memdesc, hostptr);
@@ -3165,7 +3195,8 @@ static long _gpuobj_map_useraddr(struct kgsl_device *device,
 		| KGSL_MEMFLAGS_USE_CPU_MAP
 		| KGSL_MEMTYPE_MASK
 		| KGSL_MEMFLAGS_FORCE_32BIT
-		| KGSL_MEMFLAGS_IOCOHERENT;
+		| KGSL_MEMFLAGS_IOCOHERENT
+		| KGSL_MEMFLAGS_DUAL_GPUADDR;
 
 	/* Specifying SECURE is an explicit error */
 	if (param->flags & KGSL_MEMFLAGS_SECURE)
@@ -4315,7 +4346,8 @@ gpumem_alloc_vbo_entry(struct kgsl_device_private *dev_priv,
 		KGSL_MEMFLAGS_VBO_NO_MAP_ZERO |
 		KGSL_MEMTYPE_MASK |
 		KGSL_MEMALIGN_MASK |
-		KGSL_MEMFLAGS_FORCE_32BIT;
+		KGSL_MEMFLAGS_FORCE_32BIT |
+		KGSL_MEMFLAGS_DUAL_GPUADDR;
 
 	if ((flags & KGSL_MEMFLAGS_SECURE) && !check_and_warn_secured(device))
 		return ERR_PTR(-EOPNOTSUPP);
@@ -4391,7 +4423,8 @@ struct kgsl_mem_entry *gpumem_alloc_entry(
 		| KGSL_MEMFLAGS_FORCE_32BIT
 		| KGSL_MEMFLAGS_IOCOHERENT
 		| KGSL_MEMFLAGS_GUARD_PAGE
-		| KGSL_MEMFLAGS_UNMAPPED_GUARD_PAGES_MASK;
+		| KGSL_MEMFLAGS_UNMAPPED_GUARD_PAGES_MASK
+		| KGSL_MEMFLAGS_DUAL_GPUADDR;
 
 	/* Return not supported error if secure memory isn't enabled */
 	if ((flags & KGSL_MEMFLAGS_SECURE) && !check_and_warn_secured(device))
@@ -4619,6 +4652,7 @@ long kgsl_ioctl_gpuobj_info(struct kgsl_device_private *dev_priv,
 
 	param->id = entry->id;
 	param->gpuaddr = entry->memdesc.gpuaddr;
+	param->gpuaddr2 = entry->memdesc.gpuaddr2;
 	param->flags = entry->memdesc.flags;
 	param->size = entry->memdesc.size;
 
@@ -4908,21 +4942,25 @@ static unsigned long _gpu_set_svm_region(struct kgsl_process_private *private,
 		unsigned long size)
 {
 	int ret;
+	struct kgsl_memdesc *memdesc = &entry->memdesc;
 
-	ret = kgsl_mmu_set_svm_region(private->pagetable,  &entry->memdesc,
+	ret = kgsl_mmu_set_svm_region(private->pagetable,  memdesc,
 		(uint64_t) addr, (uint64_t) size);
 
 	if (ret != 0)
 		return (unsigned long) ret;
 
-	ret = kgsl_mmu_map(private->pagetable, &entry->memdesc);
+	ret = kgsl_mmu_map(private->pagetable, memdesc);
 	if (ret) {
-		kgsl_mmu_put_gpuaddr(private->pagetable, &entry->memdesc);
+		kgsl_mmu_put_gpuaddr(private->pagetable, memdesc);
 		return (unsigned long) ret;
 	}
 
-	kgsl_memfree_purge(private->pagetable, entry->memdesc.gpuaddr,
-		entry->memdesc.size);
+	kgsl_memfree_purge(private->pagetable, memdesc->gpuaddr,
+		memdesc->size);
+	if (kgsl_memdesc_is_shadow_mapped(memdesc))
+		kgsl_memfree_purge(private->pagetable, memdesc->gpuaddr2,
+			memdesc->size);
 
 	return addr;
 }

@@ -98,12 +98,16 @@ struct kgsl_pagetable {
 	 * forced 32 bit allocations
 	 */
 	u64 compat_va_end;
+	/** @compat_shadow_offset - Offset to add to the "compat" gpuaddr for the shadow */
+	u64 compat_shadow_offset;
 	/** @va_hint: Virtual address hint for 64-bit non-SVM allocations */
 	u64 va_hint;
 	/** @global_base: Base address for the global memory region */
 	u64 global_base;
 	/** @global_size: Size of the global memory region in bytes */
 	u64 global_size;
+	/** @shadow_offset: Offset to add to the gpuaddr for the shadow */
+	u64 shadow_offset;
 };
 
 struct kgsl_mmu;
@@ -187,6 +191,8 @@ enum kgsl_mmu_feature {
 	KGSL_MMU_PAGEFAULT_TERMINATE,
 	/** @KGSL_MMU_LLCC_NWA: Set to make no write allocate the default LLCC policy */
 	KGSL_MMU_FORCE_LLCC_NWA,
+	/** @KGSL_MMU_SHADOW: Set if the MMU requires a shadow range for certain mappings */
+	KGSL_MMU_SHADOW,
 };
 
 #include "kgsl_iommu.h"

@@ -447,6 +447,7 @@ kgsl_iopgtbl_map_child(struct kgsl_pagetable *pt, struct kgsl_memdesc *memdesc,
 	u32 flags;
 	size_t mapped;
 	int ret;
+	bool shadow_map = kgsl_memdesc_is_shadow_mapped(memdesc);
 
 	ret = get_sg_from_child(&sgt, child, child_offset, length);
 	if (ret)
@@ -456,6 +457,13 @@ kgsl_iopgtbl_map_child(struct kgsl_pagetable *pt, struct kgsl_memdesc *memdesc,
 	flags = _iommu_get_protection_flags(pt->mmu, child);
 
 	mapped = _iopgtbl_map_sg(iommu_pt, memdesc->gpuaddr + offset, &sgt, flags);
+	if (mapped && shadow_map) {
+		mapped = _iopgtbl_map_sg(iommu_pt, memdesc->gpuaddr2 + offset, &sgt, flags);
+
+		/* If shadow map failed, undo the entire mapping */
+		if (!mapped)
+			_iopgtbl_unmap(iommu_pt, memdesc->gpuaddr + offset, length);
+	}
 
 	sg_free_table(&sgt);
 
@@ -467,12 +475,18 @@ static int
 kgsl_iopgtbl_unmap_range(struct kgsl_pagetable *pt, struct kgsl_memdesc *memdesc,
 		u64 offset, u64 length)
 {
+	bool shadow_map = kgsl_memdesc_is_shadow_mapped(memdesc);
+	int ret;
+
 	if (WARN_ON(offset >= memdesc->size ||
 		(offset + length) > memdesc->size))
 		return -ERANGE;
 
-	return _iopgtbl_unmap(to_iommu_pt(pt), memdesc->gpuaddr + offset,
-			length);
+	ret = _iopgtbl_unmap(to_iommu_pt(pt), memdesc->gpuaddr + offset, length);
+	if (!ret && shadow_map)
+		ret = _iopgtbl_unmap(to_iommu_pt(pt), memdesc->gpuaddr2 + offset, length);
+
+	return ret;
 }
 
 static size_t _iopgtbl_map_prr_page_to_range(struct kgsl_iommu_pt *pt,
@@ -513,6 +527,8 @@ static size_t _iopgtbl_map_prr_page_to_range(struct kgsl_iommu_pt *pt,
 static int kgsl_iopgtbl_map_zero_page_to_range(struct kgsl_pagetable *pt,
 		struct kgsl_memdesc *memdesc, u64 offset, u64 length)
 {
+	bool shadow_map = kgsl_memdesc_is_shadow_mapped(memdesc);
+
 	/*
 	 * The SMMU only does the PRT compare at the bottom level of the page table, because
 	 * there is not an easy way for the hardware to perform this check at earlier levels.
@@ -529,6 +545,12 @@ static int kgsl_iopgtbl_map_zero_page_to_range(struct kgsl_pagetable *pt,
 
 	if (!_iopgtbl_map_prr_page_to_range(iommu_pt, memdesc->gpuaddr + offset, length, flags))
 		return -ENOMEM;
+
+	if (shadow_map && !_iopgtbl_map_prr_page_to_range(iommu_pt, memdesc->gpuaddr2 + offset,
+						length, flags)) {
+		_iopgtbl_unmap(iommu_pt, memdesc->gpuaddr + offset, length);
+		return -ENOMEM;
+	}
 
 	return 0;
 }
@@ -562,6 +584,7 @@ static int kgsl_iopgtbl_map(struct kgsl_pagetable *pagetable,
 	struct kgsl_iommu_pt *pt = to_iommu_pt(pagetable);
 	size_t mapped, padding;
 	int prot;
+	bool shadow_map = kgsl_memdesc_is_shadow_mapped(memdesc);
 
 	/* Get the protection flags for the user context */
 	prot = _iommu_get_protection_flags(pagetable->mmu, memdesc);
@@ -575,10 +598,23 @@ static int kgsl_iopgtbl_map(struct kgsl_pagetable *pagetable,
 		if (ret)
 			return ret;
 		mapped = _iopgtbl_map_sg(pt, memdesc->gpuaddr, &sgt, prot);
+		if (mapped && shadow_map) {
+			mapped = _iopgtbl_map_sg(pt, memdesc->gpuaddr2, &sgt, prot);
+
+			/* If shadow map failed, undo the entire mapping */
+			if (!mapped)
+				_iopgtbl_unmap(pt, memdesc->gpuaddr, memdesc->size);
+		}
 		sg_free_table(&sgt);
 	} else {
-		mapped = _iopgtbl_map_sg(pt, memdesc->gpuaddr, memdesc->sgt,
-			prot);
+		mapped = _iopgtbl_map_sg(pt, memdesc->gpuaddr, memdesc->sgt, prot);
+		if (mapped && shadow_map) {
+			mapped = _iopgtbl_map_sg(pt, memdesc->gpuaddr2, memdesc->sgt, prot);
+
+			/* If shadow map failed, undo the entire mapping */
+			if (!mapped)
+				_iopgtbl_unmap(pt, memdesc->gpuaddr, memdesc->size);
+		}
 	}
 
 	if (mapped == 0)
@@ -590,13 +626,26 @@ static int kgsl_iopgtbl_map(struct kgsl_pagetable *pagetable,
 		struct page *page = iommu_get_guard_page(memdesc);
 		size_t ret;
 
-		if (page)
+		if (page) {
 			ret = _iopgtbl_map_page_to_range(pt, page,
 				memdesc->gpuaddr + mapped, padding,
 				prot & ~IOMMU_WRITE);
 
+			if (ret && shadow_map) {
+				ret = _iopgtbl_map_page_to_range(pt, page,
+					memdesc->gpuaddr2 + mapped, padding,
+					prot & ~IOMMU_WRITE);
+
+				if (!ret)
+					_iopgtbl_unmap(pt, memdesc->gpuaddr + mapped, padding);
+			}
+		}
+
+		/* In case of failures, unmap the non-padding pages */
 		if (!page || !ret) {
 			_iopgtbl_unmap(pt, memdesc->gpuaddr, mapped);
+			if (shadow_map)
+				_iopgtbl_unmap(pt, memdesc->gpuaddr2, mapped);
 			return -ENOMEM;
 		}
 	}
@@ -607,8 +656,17 @@ static int kgsl_iopgtbl_map(struct kgsl_pagetable *pagetable,
 static int kgsl_iopgtbl_unmap(struct kgsl_pagetable *pagetable,
 		struct kgsl_memdesc *memdesc)
 {
-	return _iopgtbl_unmap(to_iommu_pt(pagetable), memdesc->gpuaddr,
-		kgsl_memdesc_mapped_size(memdesc));
+	bool shadow_map = kgsl_memdesc_is_shadow_mapped(memdesc);
+	int ret;
+
+	ret = _iopgtbl_unmap(to_iommu_pt(pagetable), memdesc->gpuaddr,
+				kgsl_memdesc_mapped_size(memdesc));
+
+	if (!ret && shadow_map)
+		ret = _iopgtbl_unmap(to_iommu_pt(pagetable), memdesc->gpuaddr2,
+					kgsl_memdesc_mapped_size(memdesc));
+
+	return ret;
 }
 
 static int _iommu_unmap(struct iommu_domain *domain, u64 addr, size_t size)
@@ -681,6 +739,7 @@ _kgsl_iommu_map(struct kgsl_mmu *mmu, struct iommu_domain *domain,
 	ssize_t mapped;
 	size_t padding;
 	int ret = 0;
+	bool shadow_map = kgsl_memdesc_is_shadow_mapped(memdesc);
 
 	/*
 	 * For paged memory allocated through kgsl, memdesc->pages is not NULL.
@@ -690,6 +749,14 @@ _kgsl_iommu_map(struct kgsl_mmu *mmu, struct iommu_domain *domain,
 	if (!memdesc->pages) {
 		mapped = _iommu_map_sg(domain, memdesc->gpuaddr,
 				memdesc->sgt, prot);
+
+		if (shadow_map && (mapped > 0)) {
+			mapped = _iommu_map_sg(domain, memdesc->gpuaddr2, memdesc->sgt, prot);
+
+			/* If shadow map failed, undo the entire mapping */
+			if (mapped <= 0)
+				_iommu_unmap(domain, memdesc->gpuaddr, memdesc->size);
+		}
 	} else {
 		struct sg_table sgt;
 
@@ -699,6 +766,14 @@ _kgsl_iommu_map(struct kgsl_mmu *mmu, struct iommu_domain *domain,
 			return ret;
 
 		mapped = _iommu_map_sg(domain, memdesc->gpuaddr, &sgt, prot);
+		if (shadow_map && (mapped > 0)) {
+			mapped = _iommu_map_sg(domain, memdesc->gpuaddr2, &sgt, prot);
+
+			/* If shadow map failed, undo the entire mapping */
+			if (mapped <= 0)
+				_iommu_unmap(domain, memdesc->gpuaddr, memdesc->size);
+		}
+
 		sg_free_table(&sgt);
 	}
 
@@ -710,14 +785,25 @@ _kgsl_iommu_map(struct kgsl_mmu *mmu, struct iommu_domain *domain,
 
 	if (padding) {
 		struct page *page = iommu_get_guard_page(memdesc);
-		size_t guard_mapped;
+		size_t guard_mapped = 0;
 
-		if (page)
+		if (page) {
 			guard_mapped = _iommu_map_page_to_range(domain, page,
 				memdesc->gpuaddr + mapped, padding, prot & ~IOMMU_WRITE);
+			if (shadow_map && guard_mapped) {
+				guard_mapped = _iommu_map_page_to_range(domain, page,
+					memdesc->gpuaddr2 + mapped, padding, prot & ~IOMMU_WRITE);
+
+				/* If shadow map failed, unmap the padding */
+				if (!guard_mapped)
+					_iommu_unmap(domain, memdesc->gpuaddr + mapped, padding);
+			}
+		}
 
 		if (!page || !guard_mapped) {
 			_iommu_unmap(domain, memdesc->gpuaddr, mapped);
+			if (shadow_map)
+				_iommu_unmap(domain, memdesc->gpuaddr2, mapped);
 			ret = -ENOMEM;
 		}
 	}
@@ -744,13 +830,18 @@ static bool is_lower_address(struct kgsl_mmu *mmu, u64 addr)
 		addr < KGSL_IOMMU_SPLIT_TABLE_BASE);
 }
 
-static int _kgsl_iommu_unmap(struct iommu_domain *domain,
-		struct kgsl_memdesc *memdesc)
+static int _kgsl_iommu_unmap(struct iommu_domain *domain, struct kgsl_memdesc *memdesc)
 {
+	int ret;
+
 	if (memdesc->size == 0 || memdesc->gpuaddr == 0)
 		return -EINVAL;
 
-	return _iommu_unmap(domain, memdesc->gpuaddr, kgsl_memdesc_mapped_size(memdesc));
+	ret = _iommu_unmap(domain, memdesc->gpuaddr, kgsl_memdesc_mapped_size(memdesc));
+	if (!ret && kgsl_memdesc_is_shadow_mapped(memdesc))
+		ret = _iommu_unmap(domain, memdesc->gpuaddr2, kgsl_memdesc_mapped_size(memdesc));
+
+	return ret;
 }
 
 /* Map on the default pagetable and the LPAC pagetable if it exists */
@@ -793,8 +884,7 @@ static int kgsl_iommu_secure_unmap(struct kgsl_pagetable *pagetable,
 	if (memdesc->size == 0 || memdesc->gpuaddr == 0)
 		return -EINVAL;
 
-	return _kgsl_iommu_unmap(to_iommu_domain(&iommu->secure_context),
-		memdesc);
+	return _kgsl_iommu_unmap(to_iommu_domain(&iommu->secure_context), memdesc);
 }
 
 static int kgsl_iommu_default_unmap(struct kgsl_pagetable *pagetable,
@@ -949,6 +1039,7 @@ static int kgsl_iommu_reserve_global_gpuaddr(struct kgsl_mmu *mmu,
 		return -ENOSPC;
 
 	memdesc->gpuaddr = mmu->defaultpagetable->global_base + offset;
+	memdesc->gpuaddr2 = memdesc->gpuaddr;
 
 	return 0;
 }
@@ -979,6 +1070,7 @@ static void kgsl_iommu_unreserve_global_gpuaddr(struct kgsl_mmu *mmu,
 
 		kgsl_iommu_put_gpuaddr(memdesc);
 		memdesc->gpuaddr = 0;
+		memdesc->gpuaddr2 = 0;
 		return;
 	}
 
@@ -988,6 +1080,7 @@ static void kgsl_iommu_unreserve_global_gpuaddr(struct kgsl_mmu *mmu,
 	offset = memdesc->gpuaddr - mmu->defaultpagetable->global_base;
 	global_put_offset(device, offset, memdesc->size + padding);
 	memdesc->gpuaddr = 0;
+	memdesc->gpuaddr2 = 0;
 }
 
 static int kgsl_iommu_map_global(struct kgsl_mmu *mmu,
@@ -1728,8 +1821,8 @@ static struct kgsl_pagetable *kgsl_iommu_default_pagetable(struct kgsl_mmu *mmu)
 	if (test_bit(KGSL_MMU_64BIT, &mmu->features)) {
 		iommu_pt->base.compat_va_start = KGSL_IOMMU_SVM_BASE32(mmu);
 		iommu_pt->base.compat_va_end = KGSL_IOMMU_SVM_END32(mmu);
-		iommu_pt->base.va_start = KGSL_IOMMU_VA_BASE64;
-		iommu_pt->base.va_end = KGSL_IOMMU_VA_END64;
+		iommu_pt->base.va_start = KGSL_IOMMU_VA_BASE64(mmu);
+		iommu_pt->base.va_end = KGSL_IOMMU_VA_END64(mmu);
 
 	} else {
 		iommu_pt->base.va_start = KGSL_IOMMU_SVM_BASE32(mmu);
@@ -1783,9 +1876,17 @@ static struct kgsl_pagetable *kgsl_iommu_secure_pagetable(struct kgsl_mmu *mmu)
 	iommu_pt->base.pt_ops = &secure_pt_ops;
 
 	iommu_pt->base.compat_va_start = KGSL_IOMMU_SECURE_BASE32;
-	iommu_pt->base.compat_va_end = KGSL_IOMMU_SECURE_END32;
+	iommu_pt->base.compat_va_end = KGSL_IOMMU_SECURE_END32(mmu);
+
+	if (test_bit(KGSL_MMU_SHADOW, &mmu->features))
+		iommu_pt->base.compat_shadow_offset =
+			iommu_pt->base.compat_va_end - iommu_pt->base.compat_va_start;
+
 	iommu_pt->base.va_start = KGSL_IOMMU_SECURE_BASE(mmu);
 	iommu_pt->base.va_end = KGSL_IOMMU_SECURE_END(mmu);
+
+	if (test_bit(KGSL_MMU_SHADOW, &mmu->features))
+		iommu_pt->base.shadow_offset = iommu_pt->base.va_end - iommu_pt->base.va_start;
 
 	kgsl_mmu_pagetable_add(mmu, &iommu_pt->base);
 	return &iommu_pt->base;
@@ -1816,15 +1917,23 @@ static struct kgsl_pagetable *kgsl_iopgtbl_pagetable(struct kgsl_mmu *mmu, u32 n
 	if (test_bit(KGSL_MMU_64BIT, &mmu->features)) {
 		pt->base.compat_va_start = KGSL_IOMMU_SVM_BASE32(mmu);
 		pt->base.compat_va_end = KGSL_IOMMU_SVM_END32(mmu);
-		pt->base.va_start = KGSL_IOMMU_VA_BASE64;
-		pt->base.va_end = KGSL_IOMMU_VA_END64;
+
+		if (test_bit(KGSL_MMU_SHADOW, &mmu->features))
+			pt->base.compat_shadow_offset =
+				pt->base.compat_va_end - pt->base.compat_va_start;
+
+		pt->base.va_start = KGSL_IOMMU_VA_BASE64(mmu);
+		pt->base.va_end = KGSL_IOMMU_VA_END64(mmu);
+
+		if (test_bit(KGSL_MMU_SHADOW, &mmu->features))
+			pt->base.shadow_offset = pt->base.va_end - pt->base.va_start;
 
 		if (is_compat_task()) {
 			pt->base.svm_start = KGSL_IOMMU_SVM_BASE32(mmu);
 			pt->base.svm_end = KGSL_IOMMU_SVM_END32(mmu);
 		} else {
-			pt->base.svm_start = KGSL_IOMMU_SVM_BASE64;
-			pt->base.svm_end = KGSL_IOMMU_SVM_END64;
+			pt->base.svm_start = KGSL_IOMMU_SVM_BASE64(mmu);
+			pt->base.svm_end = KGSL_IOMMU_SVM_END64(mmu);
 		}
 
 	} else {
@@ -1835,14 +1944,6 @@ static struct kgsl_pagetable *kgsl_iopgtbl_pagetable(struct kgsl_mmu *mmu, u32 n
 		pt->base.svm_start = KGSL_IOMMU_SVM_BASE32(mmu);
 		pt->base.svm_end = KGSL_IOMMU_SVM_END32(mmu);
 	}
-
-	/*
-	 * We expect the 64-bit SVM and non-SVM ranges not to overlap so that
-	 * va_hint points to VA space at the top of the 64-bit non-SVM range.
-	 */
-	BUILD_BUG_ON_MSG(!((KGSL_IOMMU_VA_BASE64 >= KGSL_IOMMU_SVM_END64) ||
-			(KGSL_IOMMU_SVM_BASE64 >= KGSL_IOMMU_VA_END64)),
-			"64-bit SVM and non-SVM ranges should not overlap");
 
 	/* Set up the hint for 64-bit non-SVM VA on per-process pagetables */
 	pt->base.va_hint = pt->base.va_start;
@@ -2629,13 +2730,15 @@ out:
 	}
 
 	memdesc->gpuaddr = kgsl_memdesc_gpuaddr_from_base(memdesc, gpuaddr);
+	memdesc->gpuaddr2 = memdesc->gpuaddr;
+	memdesc->flags &= ~KGSL_MEMFLAGS_DUAL_GPUADDR;
 	memdesc->pagetable = pagetable;
 	mutex_unlock(&memdesc->lock);
 	return ret;
 }
 
 static int get_gpuaddr(struct kgsl_pagetable *pagetable,
-		struct kgsl_memdesc *memdesc, u64 start, u64 end,
+		struct kgsl_memdesc *memdesc, u64 start, u64 end, u64 shadow_offset,
 		u64 size, u64 align)
 {
 	u64 addr;
@@ -2660,6 +2763,7 @@ static int get_gpuaddr(struct kgsl_pagetable *pagetable,
 
 	if (ret == 0) {
 		memdesc->gpuaddr = kgsl_memdesc_gpuaddr_from_base(memdesc, addr);
+		memdesc->gpuaddr2 = memdesc->gpuaddr + shadow_offset;
 		memdesc->pagetable = pagetable;
 	} else {
 		kmem_cache_free(addr_entry_cache, new);
@@ -2673,6 +2777,7 @@ static int kgsl_iommu_get_gpuaddr(struct kgsl_pagetable *pagetable,
 {
 	int ret = 0;
 	u64 start, end, size, align;
+	u64 shadow_offset = 0;
 
 	if (WARN_ON(kgsl_memdesc_use_cpu_map(memdesc)))
 		return -EINVAL;
@@ -2687,16 +2792,24 @@ static int kgsl_iommu_get_gpuaddr(struct kgsl_pagetable *pagetable,
 	if (memdesc->flags & KGSL_MEMFLAGS_FORCE_32BIT) {
 		start = pagetable->compat_va_start;
 		end = pagetable->compat_va_end;
+		if (memdesc->flags & KGSL_MEMFLAGS_DUAL_GPUADDR)
+			shadow_offset = pagetable->compat_shadow_offset;
 	} else {
 		start = pagetable->va_start;
 		end = pagetable->va_end;
+
+		if (memdesc->flags & KGSL_MEMFLAGS_DUAL_GPUADDR)
+			shadow_offset = pagetable->shadow_offset;
 	}
 
-	ret = get_gpuaddr(pagetable, memdesc, start, end, size, align);
+	if (!shadow_offset)
+		memdesc->flags &= ~KGSL_MEMFLAGS_DUAL_GPUADDR;
+
+	ret = get_gpuaddr(pagetable, memdesc, start, end, shadow_offset, size, align);
 	/* if OOM, retry once after flushing lockless_workqueue */
 	if (ret == -ENOMEM) {
 		flush_workqueue(kgsl_driver.lockless_workqueue);
-		ret = get_gpuaddr(pagetable, memdesc, start, end, size, align);
+		ret = get_gpuaddr(pagetable, memdesc, start, end, shadow_offset, size, align);
 	}
 
 	return ret;

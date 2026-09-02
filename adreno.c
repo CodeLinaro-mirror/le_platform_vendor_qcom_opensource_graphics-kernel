@@ -1940,7 +1940,15 @@ static int adreno_pm_resume(struct device *dev)
 	struct adreno_device *adreno_dev;
 	const struct adreno_power_ops *ops;
 
-	if (!device)
+	/*
+	 * The platform device is registered as a component master, so this
+	 * device is considered probed (and hence PM ops become callable) as
+	 * soon as adreno_probe() returns. However, the actual GPU
+	 * initialization only completes later in adreno_bind() once all the
+	 * components have probed. Until then the device is only partially
+	 * initialized, so gracefully no-op the PM callbacks.
+	 */
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -1984,7 +1992,15 @@ static int adreno_pm_suspend(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int status;
 
-	if (!device)
+	/*
+	 * The platform device is registered as a component master, so this
+	 * device is considered probed (and hence PM ops become callable) as
+	 * soon as adreno_probe() returns. However, the actual GPU
+	 * initialization only completes later in adreno_bind() once all the
+	 * components have probed. Until then the device is only partially
+	 * initialized, so gracefully no-op the PM callbacks.
+	 */
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -4456,7 +4472,7 @@ static int adreno_hibernation_suspend(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int status;
 
-	if (!device)
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -4497,7 +4513,7 @@ static int adreno_hibernation_resume(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int ret;
 
-	if (!device)
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	iommu = &device->mmu.iommu;

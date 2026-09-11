@@ -1949,7 +1949,7 @@ static long kgsl_get_gpu_va64_size(struct kgsl_device_private *dev_priv,
 {
 	struct kgsl_device *device = dev_priv->device;
 	struct kgsl_mmu *mmu = &device->mmu;
-	u64 va_size = KGSL_IOMMU_VA_END64(mmu) - KGSL_IOMMU_VA_BASE64(mmu);
+	u64 va_size = KGSL_IOMMU_VA_END64(mmu) - KGSL_IOMMU_VA_BASE64;
 
 	if (param->sizebytes != sizeof(va_size))
 		return -EINVAL;
@@ -5058,6 +5058,13 @@ static unsigned long get_svm_unmapped_area(struct file *file,
 				return -EBUSY;
 
 		}
+
+		/*
+		 * Nothing is left below this point in the SVM window. Stop here
+		 * rather than handing find_svm_region() an inverted range.
+		 */
+		if (iova <= start)
+			break;
 
 		iova = kgsl_mmu_find_svm_region(private->pagetable,
 			start, iova - 1, len, align);

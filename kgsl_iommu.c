@@ -1821,7 +1821,7 @@ static struct kgsl_pagetable *kgsl_iommu_default_pagetable(struct kgsl_mmu *mmu)
 	if (test_bit(KGSL_MMU_64BIT, &mmu->features)) {
 		iommu_pt->base.compat_va_start = KGSL_IOMMU_SVM_BASE32(mmu);
 		iommu_pt->base.compat_va_end = KGSL_IOMMU_SVM_END32(mmu);
-		iommu_pt->base.va_start = KGSL_IOMMU_VA_BASE64(mmu);
+		iommu_pt->base.va_start = KGSL_IOMMU_VA_BASE64;
 		iommu_pt->base.va_end = KGSL_IOMMU_VA_END64(mmu);
 
 	} else {
@@ -1922,7 +1922,7 @@ static struct kgsl_pagetable *kgsl_iopgtbl_pagetable(struct kgsl_mmu *mmu, u32 n
 			pt->base.compat_shadow_offset =
 				pt->base.compat_va_end - pt->base.compat_va_start;
 
-		pt->base.va_start = KGSL_IOMMU_VA_BASE64(mmu);
+		pt->base.va_start = KGSL_IOMMU_VA_BASE64;
 		pt->base.va_end = KGSL_IOMMU_VA_END64(mmu);
 
 		if (test_bit(KGSL_MMU_SHADOW, &mmu->features))
@@ -1932,8 +1932,8 @@ static struct kgsl_pagetable *kgsl_iopgtbl_pagetable(struct kgsl_mmu *mmu, u32 n
 			pt->base.svm_start = KGSL_IOMMU_SVM_BASE32(mmu);
 			pt->base.svm_end = KGSL_IOMMU_SVM_END32(mmu);
 		} else {
-			pt->base.svm_start = KGSL_IOMMU_SVM_BASE64(mmu);
-			pt->base.svm_end = KGSL_IOMMU_SVM_END64(mmu);
+			pt->base.svm_start = KGSL_IOMMU_SVM_BASE64;
+			pt->base.svm_end = KGSL_IOMMU_SVM_END64;
 		}
 
 	} else {

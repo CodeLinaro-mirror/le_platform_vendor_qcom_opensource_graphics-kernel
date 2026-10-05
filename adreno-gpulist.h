@@ -5139,7 +5139,7 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_14_0 = {
 			ADRENO_GMU_THINMEM_CFG | ADRENO_FENCE_DEADLINE_BOOST |
 			ADRENO_TSENSE_DYNAMIC_PERIOD | ADRENO_GMU_DYNAMIC_CTX_PRIORITY |
 			ADRENO_ACD | ADRENO_CLX | ADRENO_SYNX | ADRENO_GMU_SPEL | ADRENO_ACD_AVG |
-			ADRENO_TDCVS,
+			ADRENO_TDCVS | ADRENO_QECP_DEBUGBUS,
 		.gpudev = &adreno_gen8_hwsched_gpudev.base,
 		.perfcounters = &adreno_gen8_2_x_perfcounters,
 		.uche_gmem_alignment = SZ_64M,

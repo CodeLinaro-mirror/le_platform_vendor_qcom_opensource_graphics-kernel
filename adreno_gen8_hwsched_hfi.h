@@ -436,13 +436,15 @@ int gen8_hwsched_process_f2h_platform_msg(struct adreno_device *adreno_dev, u32 
  * gen8_hwsched_send_deadline_boost - Send H2F msg to boost gpu frequency
  * @adreno_dev: Pointer to the adreno device
  * @ctx_id: Context id for which the deadline was overdue
+ * @comm: Command name of the process that owns ctx_id
  *
  * This function sends an HFI to GMU to boost gpu frequency to meet further
  * deadlines.
  *
  * Return: Zero on success or negative error on failure
  */
-int gen8_hwsched_send_deadline_boost(struct adreno_device *adreno_dev, u32 ctx_id);
+int gen8_hwsched_send_deadline_boost(struct adreno_device *adreno_dev, u32 ctx_id,
+	const char *comm);
 
 /**
  * gen8_hwsched_context_priority_update - Send a dynamic context priority update to the GMU

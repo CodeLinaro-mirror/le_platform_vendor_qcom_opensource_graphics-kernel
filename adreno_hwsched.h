@@ -103,7 +103,8 @@ struct adreno_hwsched_ops {
 	/**
 	 * @notify_deadline_boost: Send missed deadline hint to GMU for supported targets
 	 */
-	void (*notify_deadline_boost)(struct adreno_device *adreno_dev, u32 ctx_id);
+	void (*notify_deadline_boost)(struct adreno_device *adreno_dev, u32 ctx_id,
+		const char *comm);
 	/**
 	 * @context_priority_update - Target specific function to send priority update HFI
 	 */

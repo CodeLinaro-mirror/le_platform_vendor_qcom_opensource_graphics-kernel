@@ -1611,6 +1611,9 @@ int adreno_device_probe(struct platform_device *pdev,
 	if (ADRENO_FEATURE(adreno_dev, ADRENO_IOCOHERENT))
 		kgsl_mmu_set_feature(device, KGSL_MMU_IO_COHERENT);
 
+	if (adreno_is_gen8_11_x(adreno_dev))
+		kgsl_mmu_set_feature(device, KGSL_MMU_SHADOW);
+
 	/*
 	 * Support VBOs on hardware where HLOS has access to PRR registers
 	 * configuration.

@@ -321,6 +321,7 @@ static void kgsl_sharedmem_vbo_put_gpuaddr(struct kgsl_memdesc *memdesc)
 	kgsl_mmu_put_gpuaddr(memdesc->pagetable, memdesc);
 
 	memdesc->gpuaddr = 0;
+	memdesc->gpuaddr2 = 0;
 	memdesc->pagetable = NULL;
 }
 

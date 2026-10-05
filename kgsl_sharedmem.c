@@ -1729,6 +1729,7 @@ void kgsl_unmap_and_put_gpuaddr(struct kgsl_memdesc *memdesc)
 	kgsl_mmu_put_gpuaddr(memdesc->pagetable, memdesc);
 
 	memdesc->gpuaddr = 0;
+	memdesc->gpuaddr2 = 0;
 	memdesc->pagetable = NULL;
 }
 
@@ -2089,6 +2090,8 @@ static int _kgsl_alloc_contiguous(struct device *dev,
 	memdesc->hostptr = ptr;
 	memdesc->physaddr = phys;
 	memdesc->gpuaddr = phys;
+	memdesc->gpuaddr2 = phys;
+	memdesc->flags &= ~KGSL_MEMFLAGS_DUAL_GPUADDR;
 	memdesc->attrs = attrs;
 
 	ret = kgsl_memdesc_sg_dma(memdesc, phys, size);
@@ -2244,8 +2247,11 @@ struct kgsl_memdesc *kgsl_alloc_map_gpu_global(struct kgsl_device *device,
 		return ERR_PTR(ret);
 	}
 
-	if (gpuaddr)
+	if (gpuaddr) {
 		md->memdesc.gpuaddr = gpuaddr;
+		md->memdesc.gpuaddr2 = gpuaddr;
+		md->memdesc.flags &= ~KGSL_MEMFLAGS_DUAL_GPUADDR;
+	}
 
 	ret = kgsl_mmu_map_global(device, &md->memdesc, padding);
 	if (ret) {

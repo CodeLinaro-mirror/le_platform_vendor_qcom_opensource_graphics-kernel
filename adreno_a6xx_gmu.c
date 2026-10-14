@@ -709,12 +709,12 @@ int a6xx_rscc_wakeup_sequence(struct adreno_device *adreno_dev)
 	/* Skip wakeup sequence if we didn't do the sleep sequence */
 	if (!test_bit(GMU_PRIV_RSCC_SLEEP_DONE, &gmu->flags))
 		return 0;
-	 /* A662, A621, A622 family have a replacement register */
+	 /* A662, A621, A622 family, A663 have a replacement register */
 	if (adreno_is_a662(adreno_dev) || adreno_is_a621(adreno_dev) ||
-				adreno_is_a622_family(adreno_dev))
+				adreno_is_a622_family(adreno_dev) ||
+				adreno_is_a663(adreno_dev))
 		gmu_core_regread(device, A662_GPU_CC_GX_DOMAIN_MISC3, &val);
-	else if (adreno_is_a660(ADRENO_DEVICE(device)) ||
-			adreno_is_a663(adreno_dev))
+	else if (adreno_is_a660(ADRENO_DEVICE(device)))
 		gmu_core_regread(device, A6XX_GPU_CC_GX_DOMAIN_MISC3, &val);
 	else
 		gmu_core_regread(device, A6XX_GPU_CC_GX_DOMAIN_MISC, &val);

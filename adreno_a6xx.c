@@ -1969,8 +1969,8 @@ int a6xx_probe_common(struct platform_device *pdev,
 
 	if (gmu_core_isenabled(device) && (gpudev != &adreno_a6xx_rgmu_gpudev)) {
 		device->pwrctrl.cx_cfg_gdsc_offset = (adreno_is_a662(adreno_dev) ||
-			adreno_is_a621(adreno_dev)) ? A662_GPU_CC_CX_CFG_GDSCR :
-			A6XX_GPU_CC_CX_CFG_GDSCR;
+			adreno_is_a621(adreno_dev) || adreno_is_a663(adreno_dev)) ?
+			A662_GPU_CC_CX_CFG_GDSCR : A6XX_GPU_CC_CX_CFG_GDSCR;
 
 		if (adreno_is_a622_family(adreno_dev))
 			device->pwrctrl.cx_cfg_gdsc_offset = A622_GPU_CC_CX_CFG_GDSCR;

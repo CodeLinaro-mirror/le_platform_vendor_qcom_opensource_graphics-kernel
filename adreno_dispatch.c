@@ -460,13 +460,18 @@ static int sendcmd(struct adreno_device *adreno_dev,
 	unsigned long nsecs = 0;
 	int ret;
 	struct submission_info info = {0};
-	int is_current_rt = rt_task(current);
 	int nice = task_nice(current);
+	/*
+	 * device->mutex is an rt_mutex when CONFIG_QCOM_KGSL_RT_MUTEX is
+	 * enabled, which already provides priority inheritance. So we
+	 * don't need to elevate priority manually in that case.
+	 */
+	bool needs_priority_elevation = !IS_ENABLED(CONFIG_QCOM_KGSL_RT_MUTEX) && !rt_task(current);
 
 	kgsl_mutex_lock(&device->mutex);
 
-	/* Elevating thread’s priority to avoid context switch with holding device mutex */
-	if (!is_current_rt)
+	/* Elevate priority to avoid a context switch while holding device mutex */
+	if (needs_priority_elevation)
 		sched_set_fifo(current);
 
 	if (adreno_gpu_halt(adreno_dev) != 0) {
@@ -573,7 +578,7 @@ static int sendcmd(struct adreno_device *adreno_dev,
 	log_kgsl_cmdbatch_submitted_event(context->id, drawobj->timestamp,
 		context->priority, drawobj->flags);
 
-	if (!is_current_rt)
+	if (needs_priority_elevation)
 		sched_set_normal(current, nice);
 
 	kgsl_mutex_unlock(&device->mutex);
@@ -603,7 +608,7 @@ static int sendcmd(struct adreno_device *adreno_dev,
 		gpudev->preemption_schedule(adreno_dev);
 	return 0;
 err:
-	if (!is_current_rt)
+	if (needs_priority_elevation)
 		sched_set_normal(current, nice);
 	kgsl_mutex_unlock(&device->mutex);
 	return ret;

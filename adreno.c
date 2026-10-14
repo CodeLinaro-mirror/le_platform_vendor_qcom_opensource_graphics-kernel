@@ -2036,7 +2036,6 @@ static int adreno_pm_suspend(struct device *dev)
 	clear_bit(ADRENO_DEVICE_CX_TIMER_INITIALIZED, &adreno_dev->priv);
 	kgsl_reclaim_close();
 	kthread_flush_worker(device->events_worker);
-	flush_workqueue(kgsl_driver.lockless_workqueue);
 
 	return status;
 }

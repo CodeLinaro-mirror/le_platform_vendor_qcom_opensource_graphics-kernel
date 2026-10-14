@@ -4539,7 +4539,8 @@ static int adreno_hibernation_resume(struct device *dev)
 		goto err;
 
 	gmu_core_dev_force_first_boot(device);
-	msm_adreno_tz_reinit(pwrscale->devfreqptr);
+	if (device->host_based_dcvs)
+		msm_adreno_tz_reinit(pwrscale->devfreqptr);
 	ops->pm_resume(adreno_dev);
 
 err:

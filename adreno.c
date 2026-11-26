@@ -706,6 +706,7 @@ adreno_identify_gpu(struct platform_device *pdev, u32 *chipid)
 
 static const struct of_device_id adreno_match_table[] = {
 	{ .compatible = "qcom,kgsl-3d0", .data = &device_3d0 },
+	{ .compatible = "qcom,kgsl", .data = &device_3d0 },
 	{ },
 };
 
@@ -1610,6 +1611,9 @@ int adreno_device_probe(struct platform_device *pdev,
 	if (ADRENO_FEATURE(adreno_dev, ADRENO_IOCOHERENT))
 		kgsl_mmu_set_feature(device, KGSL_MMU_IO_COHERENT);
 
+	if (adreno_is_gen8_11_x(adreno_dev))
+		kgsl_mmu_set_feature(device, KGSL_MMU_SHADOW);
+
 	/*
 	 * Support VBOs on hardware where HLOS has access to PRR registers
 	 * configuration.
@@ -1940,7 +1944,15 @@ static int adreno_pm_resume(struct device *dev)
 	struct adreno_device *adreno_dev;
 	const struct adreno_power_ops *ops;
 
-	if (!device)
+	/*
+	 * The platform device is registered as a component master, so this
+	 * device is considered probed (and hence PM ops become callable) as
+	 * soon as adreno_probe() returns. However, the actual GPU
+	 * initialization only completes later in adreno_bind() once all the
+	 * components have probed. Until then the device is only partially
+	 * initialized, so gracefully no-op the PM callbacks.
+	 */
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -1950,6 +1962,7 @@ static int adreno_pm_resume(struct device *dev)
 		struct kgsl_iommu *iommu = &device->mmu.iommu;
 		int status = kgsl_set_smmu_aperture(device, &iommu->user_context);
 
+		gmu_core_dev_force_first_boot(device);
 		if (status)
 			return status;
 
@@ -1984,7 +1997,15 @@ static int adreno_pm_suspend(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int status;
 
-	if (!device)
+	/*
+	 * The platform device is registered as a component master, so this
+	 * device is considered probed (and hence PM ops become callable) as
+	 * soon as adreno_probe() returns. However, the actual GPU
+	 * initialization only completes later in adreno_bind() once all the
+	 * components have probed. Until then the device is only partially
+	 * initialized, so gracefully no-op the PM callbacks.
+	 */
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -2016,7 +2037,6 @@ static int adreno_pm_suspend(struct device *dev)
 	clear_bit(ADRENO_DEVICE_CX_TIMER_INITIALIZED, &adreno_dev->priv);
 	kgsl_reclaim_close();
 	kthread_flush_worker(device->events_worker);
-	flush_workqueue(kgsl_driver.lockless_workqueue);
 
 	return status;
 }
@@ -4162,6 +4182,13 @@ static void adreno_set_thermal_index(struct kgsl_device *device)
 		ops->set_thermal_index(adreno_dev);
 }
 
+static bool adreno_is_reset_recovery(struct kgsl_device *device)
+{
+	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
+
+	return test_bit(ADRENO_DEVICE_RESET_RECOVERY, &adreno_dev->priv);
+}
+
 static bool adreno_is_first_boot_done(struct kgsl_device *device)
 {
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
@@ -4227,6 +4254,7 @@ static const struct kgsl_functable adreno_functable = {
 	.alloc_dcvs_profile_memory = adreno_alloc_dcvs_profile_memory,
 	.is_first_boot_done = adreno_is_first_boot_done,
 	.context_is_guilty = adreno_context_is_guilty,
+	.is_reset_recovery = adreno_is_reset_recovery,
 };
 
 static const struct component_master_ops adreno_ops = {
@@ -4448,7 +4476,7 @@ static int adreno_hibernation_suspend(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int status;
 
-	if (!device)
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	adreno_dev = ADRENO_DEVICE(device);
@@ -4489,7 +4517,7 @@ static int adreno_hibernation_resume(struct device *dev)
 	const struct adreno_power_ops *ops;
 	int ret;
 
-	if (!device)
+	if (!device || !device->pdev_loaded)
 		return 0;
 
 	iommu = &device->mmu.iommu;
@@ -4512,7 +4540,8 @@ static int adreno_hibernation_resume(struct device *dev)
 		goto err;
 
 	gmu_core_dev_force_first_boot(device);
-	msm_adreno_tz_reinit(pwrscale->devfreqptr);
+	if (device->host_based_dcvs)
+		msm_adreno_tz_reinit(pwrscale->devfreqptr);
 	ops->pm_resume(adreno_dev);
 
 err:
@@ -4527,10 +4556,13 @@ static const struct dev_pm_ops adreno_pm_ops = {
 	.thaw = adreno_hibernation_resume,
 	.poweroff = adreno_hibernation_suspend,
 	.restore = adreno_hibernation_resume,
+	.runtime_suspend = adreno_pm_suspend,
+	.runtime_resume = adreno_pm_resume,
 };
 #else
 static const struct dev_pm_ops adreno_pm_ops = {
 	SET_SYSTEM_SLEEP_PM_OPS(adreno_pm_suspend, adreno_pm_resume)
+	SET_RUNTIME_PM_OPS(adreno_pm_suspend, adreno_pm_resume, NULL)
 };
 #endif /* IS_ENABLED(CONFIG_QCOM_KGSL_HIBERNATION) */
 
@@ -4546,7 +4578,21 @@ static struct platform_driver adreno_platform_driver = {
 
 static int __init kgsl_3d_init(void)
 {
+	struct device_node *node = of_find_matching_node(NULL, adreno_match_table);
+	bool gpu_present = of_device_is_available(node);
 	int ret;
+
+	of_node_put(node);
+
+	/*
+	 * GPU and no-GPU SKUs may share a common image and differ only
+	 * by DTSI. When the kgsl-3d0 node is absent or disabled, skip
+	 * KGSL bring-up to avoid holding GPU-specific resources.
+	 * Return 0 to allow msm_kgsl to load and keep its exported
+	 * symbols available to dependent drivers.
+	 */
+	if (!gpu_present)
+		return 0;
 
 	ret = kgsl_core_init();
 	if (ret)
@@ -4571,6 +4617,13 @@ static int __init kgsl_3d_init(void)
 
 static void __exit kgsl_3d_exit(void)
 {
+	struct device_node *node = of_find_matching_node(NULL, adreno_match_table);
+	bool gpu_present = of_device_is_available(node);
+
+	of_node_put(node);
+	if (!gpu_present)
+		return;
+
 	platform_driver_unregister(&adreno_platform_driver);
 	gmu_core_unregister();
 	kgsl_mmu_exit();

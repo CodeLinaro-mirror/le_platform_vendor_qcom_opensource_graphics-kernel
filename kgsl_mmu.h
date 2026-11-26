@@ -16,10 +16,6 @@
 #define KGSL_MMU_GLOBAL_PT 0
 #define KGSL_MMU_SECURE_PT 1
 
-/* TLB hint flags */
-#define KGSL_MMU_TLB_HINT_SKIP_MGNT	BIT(0)
-#define KGSL_MMU_TLB_HINT_SKIP_FLUSH	BIT(1)
-
 #define MMU_DEFAULT_TTBR0(_d) \
 	(kgsl_mmu_pagetable_get_ttbr0((_d)->mmu.defaultpagetable))
 
@@ -98,12 +94,16 @@ struct kgsl_pagetable {
 	 * forced 32 bit allocations
 	 */
 	u64 compat_va_end;
+	/** @compat_shadow_offset - Offset to add to the "compat" gpuaddr for the shadow */
+	u64 compat_shadow_offset;
 	/** @va_hint: Virtual address hint for 64-bit non-SVM allocations */
 	u64 va_hint;
 	/** @global_base: Base address for the global memory region */
 	u64 global_base;
 	/** @global_size: Size of the global memory region in bytes */
 	u64 global_size;
+	/** @shadow_offset: Offset to add to the gpuaddr for the shadow */
+	u64 shadow_offset;
 };
 
 struct kgsl_mmu;
@@ -127,7 +127,7 @@ struct kgsl_mmu_ops {
 		struct kgsl_memdesc *memdesc, u32 padding);
 	int (*mmu_reserve_global_gpuaddr)(struct kgsl_mmu *mmu, struct kgsl_memdesc *memdesc,
 			u32 padding);
-	void (*mmu_send_tlb_hint)(struct kgsl_mmu *mmu, u32 tlb_hint);
+	void (*mmu_send_tlb_hint)(struct kgsl_mmu *mmu, bool skip);
 	void (*mmu_sysfs_init)(struct kgsl_mmu *mmu);
 };
 
@@ -187,6 +187,8 @@ enum kgsl_mmu_feature {
 	KGSL_MMU_PAGEFAULT_TERMINATE,
 	/** @KGSL_MMU_LLCC_NWA: Set to make no write allocate the default LLCC policy */
 	KGSL_MMU_FORCE_LLCC_NWA,
+	/** @KGSL_MMU_SHADOW: Set if the MMU requires a shadow range for certain mappings */
+	KGSL_MMU_SHADOW,
 };
 
 #include "kgsl_iommu.h"
@@ -381,10 +383,10 @@ kgsl_mmu_pagetable_get_ttbr0(struct kgsl_pagetable *pagetable)
 	return 0;
 }
 
-static inline void kgsl_mmu_send_tlb_hint(struct kgsl_mmu *mmu, u32 tlb_hint)
+static inline void kgsl_mmu_send_tlb_hint(struct kgsl_mmu *mmu, bool skip)
 {
 	if (MMU_OP_VALID(mmu, mmu_send_tlb_hint))
-		return mmu->mmu_ops->mmu_send_tlb_hint(mmu, tlb_hint);
+		return mmu->mmu_ops->mmu_send_tlb_hint(mmu, skip);
 }
 
 /**

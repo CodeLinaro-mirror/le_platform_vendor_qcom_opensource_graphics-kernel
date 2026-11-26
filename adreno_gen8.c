@@ -809,6 +809,7 @@ struct gen8_nonctxt_overrides gen8_nc_overrides[] = {
 	{ GEN8_TPL1_NC_MODE_CNTL, BIT(PIPE_NONE), 0, 0, 0, },
 	{ GEN8_TPL1_DBG_ECO_CNTL, BIT(PIPE_NONE), 0, 0, 0, },
 	{ GEN8_TPL1_DBG_ECO_CNTL1, BIT(PIPE_NONE), 0, 0, 0, },
+	{ GEN8_SP_HLSQ_DBG_ECO_CNTL_1, BIT(PIPE_NONE), 0, 0, 0, },
 	{ 0 }
 };
 
@@ -1321,13 +1322,17 @@ void gen8_get_gpu_slice_info(struct adreno_device *adreno_dev)
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct gen8_device *gen8_dev = container_of(adreno_dev, struct gen8_device, adreno_dev);
 
-	if (adreno_is_gen8_2_x(adreno_dev) || adreno_is_gen8_11_x(adreno_dev)) {
+	if (adreno_is_gen8_2_x(adreno_dev) || adreno_is_gen8_11_x(adreno_dev) ||
+			adreno_is_gen8_1_0(adreno_dev) || adreno_is_gen8_10_0(adreno_dev)) {
 		if (adreno_slice_mask_override != U32_MAX)
 			kgsl_regwrite(device, GEN8_GPU_CX_MISC_SLICE_ENABLE_TEST,
 					adreno_slice_mask_override);
 
 		kgsl_regread(device, GEN8_GPU_CX_MISC_SLICE_ENABLE_FINAL, &slice_mask);
-		slice_mask = GET_SLICE_MASK(3, slice_mask);
+		if (adreno_is_gen8_1_0(adreno_dev))
+			slice_mask = GET_SLICE_MASK(GEN8_1_0_NUM_PHYSICAL_SLICES, slice_mask);
+		else
+			slice_mask = GET_SLICE_MASK(3, slice_mask);
 
 		/*
 		 * Update the chipid with the number of active slices. This is the number
@@ -2317,8 +2322,13 @@ int gen8_start(struct adreno_device *adreno_dev)
 	/*
 	 * Enable hardware clock gating here to prevent any register access
 	 * issue due to internal clock gating.
+	 *
+	 * Gen8_2_0, gen8_1_0 and gen8_10_0 need to set up HW clock gating after
+	 * CP INIT in the bootup sequence.
 	 */
-	if (!adreno_is_gen8_2_x(adreno_dev))
+	if (!(adreno_is_gen8_2_x(adreno_dev) ||
+		  adreno_is_gen8_1_0(adreno_dev) ||
+		  adreno_is_gen8_10_0(adreno_dev)))
 		gen8_hwcg_set(adreno_dev, true);
 
 	/* Ensure very last register write is finished before we return from this function */
@@ -2376,8 +2386,12 @@ int gen8_scm_gpu_init_cx_regs(struct adreno_device *adreno_dev)
 	 * If scm call returned EOPNOTSUPP, either we are on a kernel version
 	 * lesser than 6.1 where scm call is not supported or we are sending an
 	 * empty request. Ignore the error in such cases.
+	 *
+	 * -EIO indicates that the GPU init SCM call is not supported
+	 * by the TZ firmware. In this case, defer BCL/CLX
+	 * initialization until after the first successful GMU boot.
 	 */
-	return (ret == -EOPNOTSUPP) ? 0 : ret;
+	return (ret == -EOPNOTSUPP || ret == -EIO) ? 0 : ret;
 }
 
 void gen8_spin_idle_debug(struct adreno_device *adreno_dev,
@@ -2607,7 +2621,8 @@ int gen8_rb_start(struct adreno_device *adreno_dev)
 	}
 
 	ret = gen8_post_start(adreno_dev);
-	if (!ret && adreno_is_gen8_2_x(adreno_dev))
+	if (!ret && (adreno_is_gen8_2_x(adreno_dev) || adreno_is_gen8_1_0(adreno_dev) ||
+			adreno_is_gen8_10_0(adreno_dev)))
 		gen8_hwcg_set(adreno_dev, true);
 
 	return ret;
@@ -3316,6 +3331,9 @@ int gen8_probe_common(struct platform_device *pdev,
 
 	device->pwrctrl.rt_bus_hint = gen8_core->rt_bus_hint;
 
+	if (adreno_is_gen8_11_x(adreno_dev))
+		device->pwrctrl.skip_cx_gdsc_wait = true;
+
 	device->cx_host_irq_num = kgsl_request_irq_optional(pdev,
 		"cx_host_irq", gen8_cx_host_irq_handler, device);
 
@@ -3540,6 +3558,8 @@ int gen8_perfcounter_update(struct adreno_device *adreno_dev,
 	u32 offset = ((lock->ifpc_list_len + lock->preemption_list_len) * 2) +
 			(gen8_dev->ext_pwrup_list_len * 3);
 	u32 *data = ptr + sizeof(*lock);
+	u64 reglist_size_dwords = adreno_dev->pwrup_reglist->size / sizeof(u32);
+	u64 lock_size_dwords = sizeof(*lock) / sizeof(u32);
 	int i, start_offset = -1;
 	u16 perfcntr_list_len = lock->dynamic_list_len - gen8_dev->ext_pwrup_list_len;
 	unsigned long irq_flags;
@@ -3574,8 +3594,8 @@ int gen8_perfcounter_update(struct adreno_device *adreno_dev,
 	}
 
 	/* Ensure there is enough space in the reglist buffer for new triplets */
-	if ((start_offset == -1) && (offset + (pending_triplets * 3)) >=
-		(adreno_dev->pwrup_reglist->size / sizeof(u32))) {
+	if ((start_offset == -1) && ((offset + (pending_triplets * 3) + lock_size_dwords) >=
+		reglist_size_dwords)) {
 		ret = -ENOSPC;
 		goto err;
 	}
@@ -3977,6 +3997,10 @@ done:
  */
 u32 gen8_get_gmem_size(struct adreno_device *adreno_dev)
 {
+	if (adreno_is_gen8_1_0(adreno_dev))
+		return (adreno_dev->gpucore->gmem_size / GEN8_1_0_NUM_PHYSICAL_SLICES) *
+			gen8_get_num_slices(adreno_dev);
+
 	if (adreno_is_gen8_2_x(adreno_dev) || adreno_is_gen8_11_x(adreno_dev)) {
 		if (adreno_is_gen8_9_0(adreno_dev))
 			return (adreno_dev->gpucore->gmem_size / GEN8_9_0_NUM_PHYSICAL_SLICES) *
@@ -3988,6 +4012,11 @@ u32 gen8_get_gmem_size(struct adreno_device *adreno_dev)
 			return (adreno_dev->gpucore->gmem_size / GEN8_2_0_NUM_PHYSICAL_SLICES) *
 			gen8_get_num_slices(adreno_dev);
 	}
+
+	if (adreno_is_gen8_10_0(adreno_dev))
+		return (adreno_dev->gpucore->gmem_size / GEN8_10_0_NUM_PHYSICAL_SLICES) *
+			gen8_get_num_slices(adreno_dev);
+
 	return adreno_dev->gpucore->gmem_size;
 }
 
@@ -3997,7 +4026,8 @@ static int gen8_get_speed_bin(struct adreno_device *adreno_dev)
 	int status;
 	u32 val;
 
-	if (!adreno_is_gen8_11_x(adreno_dev))
+	if (!(adreno_is_gen8_11_x(adreno_dev) || adreno_is_gen8_1_0(adreno_dev) ||
+			adreno_is_gen8_10_0(adreno_dev)))
 		return -EOPNOTSUPP;
 
 	status = kgsl_scm_gpu_init_regs(&device->pdev->dev, GPU_PROBE);
@@ -4044,6 +4074,7 @@ const struct gen8_gpudev adreno_gen8_hwsched_gpudev = {
 		.get_gmem_size = gen8_get_gmem_size,
 		.get_speed_bin = gen8_get_speed_bin,
 		.remove = gen8_hwsched_remove,
+		.pwrlevel_change_settings = gen8_hwsched_pwrlevel_change_settings,
 	},
 	.hfi_probe = gen8_hwsched_hfi_probe,
 	.hfi_remove = gen8_hwsched_hfi_remove,

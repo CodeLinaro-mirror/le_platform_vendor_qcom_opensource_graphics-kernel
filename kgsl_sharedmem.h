@@ -73,6 +73,8 @@ struct kgsl_memdesc_ops {
  * @hostptr_count: Number of threads using hostptr
  * @gpuaddr: GPU virtual address. Points to the start of the data region (which is not necessarily
  * the start of the memory footprint).
+ * @gpuaddr2: Shadow GPU virtual address. Identical to @gpuaddr if this is not required by the
+ * GPU or the memory object.
  * @physaddr: Physical address of the memory object
  * @size: Size of the memory object's data region (in bytes). Excludes guard regions.
  * @priv: Internal flags and settings
@@ -89,6 +91,7 @@ struct kgsl_memdesc {
 	void *hostptr;
 	u32 hostptr_count;
 	u64 gpuaddr;
+	u64 gpuaddr2;
 	phys_addr_t physaddr;
 	u64 size;
 	atomic_t priv;
@@ -810,5 +813,14 @@ void kgsl_memdesc_free_sgt(struct kgsl_memdesc *md);
  * kgsl_register_shmem_mthp_callback - Register shmem mthp vendor hook callback with shmem driver
  */
 void kgsl_register_shmem_mthp_callback(void);
+
+/**
+ * kgsl_memdesc_is_shadow_mapped - Return true if memdesc has a shadow mapping
+ * @memdesc: Pointer to the memdesc
+ */
+static inline bool kgsl_memdesc_is_shadow_mapped(struct kgsl_memdesc *memdesc)
+{
+	return (memdesc->gpuaddr2 && (memdesc->gpuaddr2 != memdesc->gpuaddr));
+}
 
 #endif /* __KGSL_SHAREDMEM_H */

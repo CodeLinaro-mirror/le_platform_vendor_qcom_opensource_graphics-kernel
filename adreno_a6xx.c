@@ -122,6 +122,7 @@ static u32 a650_pwrup_reglist[] = {
 	A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_3,
 	A6XX_TPL1_BICUBIC_WEIGHTS_TABLE_4,
 	A6XX_UCHE_CMDQ_CONFIG,
+	A6XX_SP_DBG_ECO_CNTL,
 };
 
 static u32 a615_pwrup_reglist[] = {
@@ -573,6 +574,16 @@ static bool a6xx_gx_is_on(struct adreno_device *adreno_dev)
 #define A6XX_APRIV_DEFAULT \
 	((1 << 6) | (1 << 5) | (1 << 3) | (1 << 2) | (1 << 1))
 
+static void a6xx_set_sp_dbg_eco_cntl(struct adreno_device *adreno_dev)
+{
+	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+
+	/* This enables ECO for an issue in SP instruction fetching */
+	if (adreno_is_a642l(adreno_dev))
+		kgsl_regrmw(device, A6XX_SP_DBG_ECO_CNTL, 0x6,
+			FIELD_PREP(GENMASK(2, 1), 0x3));
+}
+
 void a6xx_start(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
@@ -672,6 +683,8 @@ void a6xx_start(struct adreno_device *adreno_dev)
 	/* Setting the primFifo thresholds values */
 	kgsl_regwrite(device, A6XX_PC_DBG_ECO_CNTL,
 		a6xx_core->prim_fifo_threshold);
+
+	a6xx_set_sp_dbg_eco_cntl(adreno_dev);
 
 	/* Set the AHB default slave response to "ERROR" */
 	kgsl_regwrite(device, A6XX_CP_AHB_CNTL, 0x1);
@@ -1956,8 +1969,8 @@ int a6xx_probe_common(struct platform_device *pdev,
 
 	if (gmu_core_isenabled(device) && (gpudev != &adreno_a6xx_rgmu_gpudev)) {
 		device->pwrctrl.cx_cfg_gdsc_offset = (adreno_is_a662(adreno_dev) ||
-			adreno_is_a621(adreno_dev)) ? A662_GPU_CC_CX_CFG_GDSCR :
-			A6XX_GPU_CC_CX_CFG_GDSCR;
+			adreno_is_a621(adreno_dev) || adreno_is_a663(adreno_dev)) ?
+			A662_GPU_CC_CX_CFG_GDSCR : A6XX_GPU_CC_CX_CFG_GDSCR;
 
 		if (adreno_is_a622_family(adreno_dev))
 			device->pwrctrl.cx_cfg_gdsc_offset = A622_GPU_CC_CX_CFG_GDSCR;
@@ -2048,6 +2061,8 @@ int a6xx_perfcounter_update(struct adreno_device *adreno_dev,
 	void *ptr = adreno_dev->pwrup_reglist->hostptr;
 	struct cpu_gpu_lock *lock = ptr;
 	u32 *data = ptr + sizeof(*lock);
+	u64 reglist_size_dwords = adreno_dev->pwrup_reglist->size / sizeof(u32);
+	u64 lock_size_dwords = sizeof(*lock) / sizeof(u32);
 	int i, offset = 0;
 	bool select_reg_present = false;
 	u32 pending_pairs = 2; /* No of pairs to add: <select,value> and <cntl,1> */
@@ -2065,8 +2080,8 @@ int a6xx_perfcounter_update(struct adreno_device *adreno_dev,
 	}
 
 	/* Ensure there is enough space in the reglist buffer for new pairs */
-	if ((!select_reg_present) && (offset + (pending_pairs * 2)) >=
-		(adreno_dev->pwrup_reglist->size / sizeof(u32)))
+	if ((!select_reg_present) && ((offset + (pending_pairs * 2) + lock_size_dwords) >=
+		reglist_size_dwords))
 		return -ENOSPC;
 
 	if (kgsl_hwlock(lock)) {

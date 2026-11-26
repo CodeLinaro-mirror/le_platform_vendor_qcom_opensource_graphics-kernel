@@ -1173,8 +1173,7 @@ static const struct adreno_a6xx_core adreno_gpu_core_a624 = {
 		DEFINE_ADRENO_REV(ADRENO_REV_A624, 6, 2, 4, ANY_ID),
 		.compatible = "qcom,adreno-gpu-a624",
 		.features = ADRENO_CONTENT_PROTECTION | ADRENO_IOCOHERENT |
-			ADRENO_APRIV | ADRENO_IFPC | ADRENO_PREEMPTION | ADRENO_BCL |
-			ADRENO_ACD,
+			ADRENO_APRIV | ADRENO_IFPC | ADRENO_PREEMPTION | ADRENO_ACD,
 		.gpudev = &adreno_a6xx_hwsched_gpudev.base,
 		.perfcounters = &adreno_a6xx_perfcounters,
 		.uche_gmem_alignment = 0,
@@ -1194,7 +1193,7 @@ static const struct adreno_a6xx_core adreno_gpu_core_a624 = {
 	.vbif_count = ARRAY_SIZE(a650_gbif_regs),
 	.veto_fal10 = true,
 	.pdc_in_aop = true,
-	.hang_detect_cycles = 0x3ffff,
+	.hang_detect_cycles = 0x1fffff,
 	.protected_regs = a620_protected_regs,
 	.disable_tseskip = true,
 	.highest_bank_bit = 14,
@@ -2852,7 +2851,7 @@ static const struct adreno_gen7_core adreno_gpu_core_gen7_15_0 = {
 		.compatible = "qcom,adreno-gpu-gen7-15-0",
 		.features = ADRENO_APRIV | ADRENO_IOCOHERENT | ADRENO_IFPC |
 			ADRENO_PREEMPTION | ADRENO_L3_VOTE | ADRENO_DMS |
-			ADRENO_CONTENT_PROTECTION | ADRENO_ACD,
+			ADRENO_CONTENT_PROTECTION | ADRENO_ACD | ADRENO_BCL,
 		.gpudev = &adreno_gen7_gmu_gpudev.base,
 		.perfcounters = &adreno_gen7_2_0_perfcounters,
 		.uche_gmem_alignment = SZ_16M,
@@ -2877,6 +2876,7 @@ static const struct adreno_gen7_core adreno_gpu_core_gen7_15_0 = {
 	.gen7_snapshot_block_list = &gen7_15_0_snapshot_block_list,
 	.preempt_level = 1,
 	.fast_bus_hint = true,
+	.bcl_data = 1,
 };
 
 extern const struct gen7_snapshot_block_list gen7_17_0_snapshot_block_list;
@@ -3000,60 +3000,6 @@ static const struct kgsl_regmap_list a663_hwcg_regs[] = {
 	{A6XX_GMUCX_GMU_WFI_CONFIG, 0x00000000},
 };
 
-/* A633 protected register list */
-static const struct adreno_protected_regs a663_protected_regs[] = {
-	{ A6XX_CP_PROTECT_REG + 0, 0x00000, 0x004ff, 0 },
-	{ A6XX_CP_PROTECT_REG + 1, 0x00501, 0x00506, 0 },
-	{ A6XX_CP_PROTECT_REG + 2, 0x0050b, 0x007ff, 0 },
-	{ A6XX_CP_PROTECT_REG + 3, 0x0050e, 0x0050e, 1 },
-	{ A6XX_CP_PROTECT_REG + 4, 0x00510, 0x00510, 1 },
-	{ A6XX_CP_PROTECT_REG + 5, 0x00534, 0x00534, 1 },
-	{ A6XX_CP_PROTECT_REG + 6, 0x00800, 0x00882, 1 },
-	{ A6XX_CP_PROTECT_REG + 7, 0x008a0, 0x008a8, 1 },
-	{ A6XX_CP_PROTECT_REG + 8, 0x008ab, 0x008cf, 1 },
-	{ A6XX_CP_PROTECT_REG + 9, 0x008d0, 0x0098c, 0 },
-	{ A6XX_CP_PROTECT_REG + 10, 0x00900, 0x0094d, 1 },
-	{ A6XX_CP_PROTECT_REG + 11, 0x0098d, 0x00bff, 1 },
-	{ A6XX_CP_PROTECT_REG + 12, 0x00e00, 0x00e01, 1 },
-	{ A6XX_CP_PROTECT_REG + 13, 0x00e03, 0x00e0f, 1 },
-	{ A6XX_CP_PROTECT_REG + 14, 0x03c00, 0x03cc3, 1 },
-	{ A6XX_CP_PROTECT_REG + 15, 0x03cc4, 0x05cc3, 0 },
-	{ A6XX_CP_PROTECT_REG + 16, 0x08630, 0x087ff, 1 },
-	{ A6XX_CP_PROTECT_REG + 17, 0x08e00, 0x08e00, 1 },
-	{ A6XX_CP_PROTECT_REG + 18, 0x08e08, 0x08e08, 1 },
-	{ A6XX_CP_PROTECT_REG + 19, 0x08e50, 0x08e6f, 1 },
-	{ A6XX_CP_PROTECT_REG + 20, 0x08e80, 0x090ff, 1 },
-	{ A6XX_CP_PROTECT_REG + 21, 0x09624, 0x097ff, 1 },
-	{ A6XX_CP_PROTECT_REG + 22, 0x09e60, 0x09e71, 1 },
-	{ A6XX_CP_PROTECT_REG + 23, 0x09e78, 0x09fff, 1 },
-	{ A6XX_CP_PROTECT_REG + 24, 0x0a630, 0x0a7ff, 1 },
-	{ A6XX_CP_PROTECT_REG + 25, 0x0ae02, 0x0ae02, 1 },
-	{ A6XX_CP_PROTECT_REG + 26, 0x0ae50, 0x0af7f, 1 },
-	{ A6XX_CP_PROTECT_REG + 27, 0x0b604, 0x0b604, 1 },
-	{ A6XX_CP_PROTECT_REG + 28, 0x0b608, 0x0b60e, 1 },
-	{ A6XX_CP_PROTECT_REG + 29, 0x0be02, 0x0be03, 1 },
-	{ A6XX_CP_PROTECT_REG + 30, 0x0be20, 0x0bf7f, 1 },
-	{ A6XX_CP_PROTECT_REG + 31, 0x0d000, 0x0d5ff, 1 },
-	{ A6XX_CP_PROTECT_REG + 32, 0x0f000, 0x0fbff, 1 },
-	{ A6XX_CP_PROTECT_REG + 33, 0x0fc00, 0x11bff, 0 },
-	/* Note1:  lastspanunbound feature is enabled in
-	 *         CP_PROTECT_CNTL and hence this last
-	 *         protect register(REG_47) has infinite
-	 *         span.
-	 *
-	 * Note2:  Although we are protecting the SMMU
-	 *         range here the CP register protection
-	 *         interrupt will not fire for this range
-	 *         as GPU RAP can only cover the GPU 18-bit
-	 *         DW address space.  So max address offset
-	 *         is 0x3FFFF.  Also note that the max number
-	 *         of bits for address in violation in
-	 *         CP_PROT_STATUS is only 18.
-	 */
-	{ A6XX_CP_PROTECT_REG + 47, 0x11c00, 0x00000, 1 },
-	{ 0 },
-};
-
 static const struct adreno_a6xx_core adreno_gpu_core_a663 = {
 	.base = {
 		DEFINE_ADRENO_REV(ADRENO_REV_A663, 6, 6, 3, ANY_ID),
@@ -3078,7 +3024,7 @@ static const struct adreno_a6xx_core adreno_gpu_core_a663 = {
 	.vbif_count = ARRAY_SIZE(a650_gbif_regs),
 	.hang_detect_cycles = 0xcfffff,
 	.veto_fal10 = true,
-	.protected_regs = a663_protected_regs,
+	.protected_regs = a660_protected_regs,
 	.disable_tseskip = true,
 	.highest_bank_bit = 13,
 	.pdc_in_aop = true,
@@ -3806,6 +3752,150 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_5_0 = {
 	.clx_tbl = &gen8_2_0_clx_table,
 };
 
+static const struct gen8_nonctxt_regs gen8_1_0_nonctxt_regs[] = {
+	{ GEN8_CP_SMMU_STREAM_ID_LPAC, 0x00000101, BIT(PIPE_NONE) },
+	{ GEN8_GRAS_DBG_ECO_CNTL, 0x00000800, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_GRAS_TSEFE_DBG_ECO_CNTL, 0x00200000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_AUTO_VERTEX_STRIDE, 0x00000001, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_VIS_STREAM_CNTL, 0x10010000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_CONTEXT_SWITCH_STABILIZE_CNTL_1, 0x00000002, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_CHICKEN_BITS_1, 0x00000003, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_CHICKEN_BITS_2, 0x00000200, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_CHICKEN_BITS_3, 0x00500000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_PC_CHICKEN_BITS_4, 0x00500050, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_RB_GC_GMEM_PROTECT, 0x15000000, BIT(PIPE_BR) },
+	{ GEN8_RB_RESOLVE_PREFETCH_CNTL, 0x00000007, BIT(PIPE_BR) },
+	{ GEN8_RB_CMP_DBG_ECO_CNTL, 0x00004000, BIT(PIPE_BR) },
+	{ GEN8_RBBM_NC_MODE_CNTL, 0x00000001, BIT(PIPE_NONE) },
+	{ GEN8_RBBM_SLICE_NC_MODE_CNTL, 0x00000001, BIT(PIPE_NONE) },
+	{ GEN8_RBBM_WAIT_IDLE_CLOCKS_CNTL, 0x00000030, BIT(PIPE_NONE) },
+	{ GEN8_RBBM_WAIT_IDLE_CLOCKS_CNTL2, 0x00000030, BIT(PIPE_NONE) },
+	{ GEN8_RBBM_INTERFACE_HANG_INT_CNTL, 0x0fffffff, BIT(PIPE_NONE) },
+	{ GEN8_RBBM_GBIF_CLIENT_QOS_CNTL, 0x22122212, BIT(PIPE_NONE) },
+	{ GEN8_RBBM_CGC_P2S_CNTL, 0x00000040, BIT(PIPE_NONE) },
+	{ GEN8_SP_CHICKEN_BITS_2, 0x00820800, BIT(PIPE_NONE) },
+	{ GEN8_SP_CHICKEN_BITS_3, 0x00300000, BIT(PIPE_NONE) },
+	{ GEN8_SP_PERFCTR_SHADER_MASK, 0x0000003f, BIT(PIPE_NONE) },
+	/* Disable CS dead batch merge */
+	{ GEN8_SP_HLSQ_DBG_ECO_CNTL_2, BIT(31), BIT(PIPE_NONE) },
+	{ GEN8_SP_HLSQ_TIMEOUT_THRESHOLD_DP, 0x00000080, BIT(PIPE_NONE) },
+	{ GEN8_SP_READ_SEL, 0x0001ff00, BIT(PIPE_NONE) },
+	{ GEN8_TPL1_DBG_ECO_CNTL, 0x10000000, BIT(PIPE_NONE) },
+	/* BIT(26): Disable final clamp for bicubic filtering */
+	{ GEN8_TPL1_DBG_ECO_CNTL1, 0x04000720, BIT(PIPE_NONE) },
+	{ GEN8_UCHE_MODE_CNTL, 0x80080000, BIT(PIPE_NONE) },
+	{ GEN8_UCHE_CCHE_MODE_CNTL, 0x00001000, BIT(PIPE_NONE) },
+	{ GEN8_UCHE_CCHE_CACHE_WAYS, 0x00000800, BIT(PIPE_NONE) },
+	{ GEN8_UCHE_GBIF_GX_CONFIG, 0x010240e0, BIT(PIPE_NONE) },
+	{ GEN8_UCHE_VARB_IDLE_TIMEOUT, 0x00000020, BIT(PIPE_NONE) },
+	{ GEN8_VFD_DBG_ECO_CNTL, 0x00008000, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_VFD_CB_BV_THRESHOLD, 0x00500050, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_VFD_CB_BR_THRESHOLD, 0x00600060, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_VFD_CB_BUSY_REQ_CNT, 0x00200020, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_VFD_CB_LP_REQ_CNT, 0x00000020, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ GEN8_VPC_FLATSHADE_MODE_CNTL, 0x00000001, BIT(PIPE_BV) | BIT(PIPE_BR) },
+	{ 0 },
+};
+
+static const struct gen8_protected_regs gen8_1_0_protected_regs[] = {
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 0, 0x00008, 0x003a3, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 1, 0x003b4, 0x0043f, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 2, 0x00440, 0x0045f, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 3, 0x00580, 0x005df, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 4, 0x005e0, 0x006ff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 5, 0x0074a, 0x0074f, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 6, 0x00759, 0x0077f, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 7, 0x00789, 0x00789, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 8, 0x0078c, 0x0079f, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 9, 0x00800, 0x00829, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 10, 0x0082c, 0x0082c, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 11, 0x00837, 0x008e6, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 12, 0x008e7, 0x009b0, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 13, 0x008ec, 0x009af, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 14, 0x009b1, 0x00c01, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 15, 0x00ce0, 0x00ce1, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 16, 0x00df0, 0x00df0, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 17, 0x00df1, 0x00df1, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 18, 0x00e01, 0x00e01, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 19, 0x00e03, 0x02e02, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 20, 0x03c00, 0x03cc5, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 21, 0x03cc6, 0x03cff, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 22, 0x03d00, 0x05cff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 23, 0x08600, 0x087ff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 24, 0x08e00, 0x08eff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 25, 0x08f00, 0x08f00, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 26, 0x08f01, 0x090bf, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 27, 0x09600, 0x097ff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 28, 0x0981a, 0x09aff, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 29, 0x09e00, 0x09fff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 30, 0x0a600, 0x0a7ff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 31, 0x0a82e, 0x0a82e, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 32, 0x0ae00, 0x0ae06, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 33, 0x0ae08, 0x0ae0e, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 34, 0x0ae10, 0x0aecf, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 35, 0x0aed0, 0x0aeff, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 36, 0x0af00, 0x0b17f, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 37, 0x0b600, 0x0d5ff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 38, 0x0dc00, 0x0fbff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 39, 0x0fc00, 0x11bff, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 40, 0x18400, 0x1843f, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 41, 0x18440, 0x1857f, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 42, 0x18580, 0x1a57f, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 43, 0x1b400, 0x1d3ff, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 44, 0x1f400, 0x1f877, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 45, 0x1f878, 0x1fd7f, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 46, 0x1f930, 0x1fc59, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 47, 0x1fd80, 0x21d7f, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 48, 0x27800, 0x2787f, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 49, 0x27880, 0x27c05, 0 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 50, 0x27882, 0x2788b, 1 },
+	{ GEN8_CP_PROTECT_REG_GLOBAL + 63, 0x27c06, 0x27c06, 1 },
+	{ 0 },
+};
+
+static const struct kgsl_regmap_list gen8_1_0_ao_hwcg_regs[] = {
+	{ GEN8_GMUAO_CGC_MODE_CNTL, 0x00020202 },
+	{ GEN8_GMUAO_CGC_DELAY_CNTL, 0x00110111 },
+	{ GEN8_GMUAO_CGC_HYST_CNTL, 0x00055555 },
+};
+
+extern const struct gen8_snapshot_block_list gen8_1_0_snapshot_block_list;
+
+static const struct adreno_gen8_core adreno_gpu_core_gen8_1_0 = {
+	.base = {
+		DEFINE_ADRENO_REV(ADRENO_REV_GEN8_1_0,
+				  UINT_MAX, UINT_MAX, UINT_MAX, ANY_ID),
+		.compatible = "qcom,adreno-gpu-gen8-1-0",
+		.features = ADRENO_APRIV | ADRENO_IOCOHERENT |
+				ADRENO_CONTENT_PROTECTION,
+		.gpudev = &adreno_gen8_gmu_gpudev.base,
+		.perfcounters = &adreno_gen8_perfcounters,
+		.uche_gmem_alignment = SZ_64M,
+		.gmem_size = 21 * SZ_1M,
+		.bus_width = 32,
+		.snapshot_size = SZ_8M,
+		.num_ddr_channels = 12,
+	},
+	.aqefw_name = "gen80100_aqe.fw",
+	.sqefw_name = "gen80100_sqe.fw",
+	.gmufw_name = "gen80100_gmu.bin",
+	.zap_name = "gen80100_zap.mbn",
+	.ao_hwcg = gen8_1_0_ao_hwcg_regs,
+	.ao_hwcg_count = ARRAY_SIZE(gen8_1_0_ao_hwcg_regs),
+	.gbif = gen8_0_0_gbif_cx_regs,
+	.gbif_count = ARRAY_SIZE(gen8_0_0_gbif_cx_regs),
+	.hang_detect_cycles = 0xcfffff,
+	.protected_regs = gen8_1_0_protected_regs,
+	.nonctxt_regs = gen8_1_0_nonctxt_regs,
+	.highest_bank_bit = 16,
+	.gmu_hub_clk_freq = 200000000,
+	.gen8_snapshot_block_list = &gen8_1_0_snapshot_block_list,
+	.fast_bus_hint = true,
+	.acv_perfmode_ddr_freq = MHZ_TO_KBPS(2736, 4),
+	.noc_timeout_us = 3410, /* 3.41 msec */
+	.ctxt_record_size = (23088 * SZ_1K),
+};
+
 /* GEN8_4_0 noncontext register list */
 static const struct gen8_nonctxt_regs gen8_4_0_nonctxt_regs[] = {
 	{ GEN8_CP_SMMU_STREAM_ID_LPAC, 0x00000101, BIT(PIPE_NONE) },
@@ -4182,7 +4272,7 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_8_0 = {
 		.features = ADRENO_APRIV | ADRENO_IOCOHERENT |
 			ADRENO_CONTENT_PROTECTION | ADRENO_IFPC | ADRENO_PREEMPTION |
 			ADRENO_HW_FENCE | ADRENO_BCL | ADRENO_GMU_AB | ADRENO_ACD |
-			ADRENO_GMU_MINBW,
+			ADRENO_GMU_MINBW | ADRENO_GMU_BASED_DCVS | ADRENO_DCVS_PROFILE,
 		.gpudev = &adreno_gen8_hwsched_gpudev.base,
 		.perfcounters = &adreno_gen8_perfcounters,
 		.uche_gmem_alignment = SZ_64M,
@@ -4996,7 +5086,7 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_14_0 = {
 			ADRENO_GMU_THINMEM_CFG | ADRENO_FENCE_DEADLINE_BOOST |
 			ADRENO_TSENSE_DYNAMIC_PERIOD | ADRENO_GMU_DYNAMIC_CTX_PRIORITY |
 			ADRENO_ACD | ADRENO_CLX | ADRENO_SYNX | ADRENO_GMU_SPEL | ADRENO_ACD_AVG |
-			ADRENO_TDCVS,
+			ADRENO_TDCVS | ADRENO_QECP_DEBUGBUS,
 		.gpudev = &adreno_gen8_hwsched_gpudev.base,
 		.perfcounters = &adreno_gen8_2_x_perfcounters,
 		.uche_gmem_alignment = SZ_64M,
@@ -5074,6 +5164,46 @@ static const struct adreno_gen8_core adreno_gpu_core_gen8_17_0 = {
 	.bcl_data = 1,
 };
 
+extern const struct gen8_snapshot_block_list gen8_10_0_snapshot_block_list;
+
+static const struct adreno_gen8_core adreno_gpu_core_gen8_10_0 = {
+	.base = {
+		DEFINE_ADRENO_REV(ADRENO_REV_GEN8_10_0,
+				  UINT_MAX, UINT_MAX, UINT_MAX, ANY_ID),
+		.features = ADRENO_APRIV | ADRENO_IOCOHERENT | ADRENO_BCL | ADRENO_ACD
+			| ADRENO_IFPC | ADRENO_CONTENT_PROTECTION | ADRENO_PREEMPTION,
+		.compatible = "qcom,adreno-gpu-gen8-10-0",
+		.gpudev = &adreno_gen8_hwsched_gpudev.base,
+		.perfcounters = &adreno_gen8_perfcounters,
+		.uche_gmem_alignment = SZ_64M,
+		.gmem_size = (15 * SZ_1M + 768 * SZ_1K),
+		.bus_width = 32,
+		.snapshot_size = SZ_8M,
+		.num_ddr_channels = 8,
+	},
+	.aqefw_name = "gen80100_aqe.fw",
+	.sqefw_name = "gen80100_sqe.fw",
+	.gmufw_name = "gen80100_gmu.bin",
+	.zap_name = "gen80100_zap.mbn",
+	.ao_hwcg = gen8_1_0_ao_hwcg_regs,
+	.ao_hwcg_count = ARRAY_SIZE(gen8_1_0_ao_hwcg_regs),
+	.gbif = gen8_0_0_gbif_cx_regs,
+	.gbif_count = ARRAY_SIZE(gen8_0_0_gbif_cx_regs),
+	.hang_detect_cycles = 0xcfffff,
+	.protected_regs = gen8_1_0_protected_regs,
+	.nonctxt_regs = gen8_1_0_nonctxt_regs,
+	.gmu_hub_clk_freq = 200000000,
+	.fast_bus_hint = true,
+	.acv_perfmode_ddr_freq = MHZ_TO_KBPS(2736, 4),
+	.noc_timeout_us = 3410, /* 3.41 msec */
+	.cl_no_ft_timeout_ms = 6500,
+	.ctxt_record_size = (23088 * SZ_1K),
+	.highest_bank_bit = 16,
+	.bcl_data = 1,
+	.gen8_snapshot_block_list = &gen8_10_0_snapshot_block_list,
+	.preempt_level = 1,
+};
+
 static const struct adreno_gpu_core *adreno_gpulist[] = {
 	&adreno_gpu_core_a306,		/* Deprecated */
 	&adreno_gpu_core_a306a,		/* Deprecated */
@@ -5137,6 +5267,7 @@ static const struct adreno_gpu_core *adreno_gpulist[] = {
 	&adreno_gpu_core_gen7_18_0.base,
 	&adreno_gpu_core_gen8_0_0.base,
 	&adreno_gpu_core_gen8_0_1.base,
+	&adreno_gpu_core_gen8_1_0.base,
 	&adreno_gpu_core_gen8_2_0.base,
 	&adreno_gpu_core_gen8_2_1.base,
 	&adreno_gpu_core_gen8_3_0.base,
@@ -5145,6 +5276,7 @@ static const struct adreno_gpu_core *adreno_gpulist[] = {
 	&adreno_gpu_core_gen8_6_0.base,
 	&adreno_gpu_core_gen8_8_0.base,
 	&adreno_gpu_core_gen8_9_0.base,
+	&adreno_gpu_core_gen8_10_0.base,
 	&adreno_gpu_core_gen8_11_0.base,
 	&adreno_gpu_core_gen8_11_1.base,
 	&adreno_gpu_core_gen8_14_0.base,

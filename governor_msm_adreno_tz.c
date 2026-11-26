@@ -73,7 +73,7 @@ static unsigned long acc_total, acc_relative_busy;
 /*
  * Returns GPU suspend time in millisecond.
  */
-u64 suspend_time_ms(void)
+static u64 suspend_time_ms(void)
 {
 	u64 suspend_sampling_time;
 	u64 time_diff = 0;
@@ -173,7 +173,7 @@ static const struct device_attribute *adreno_tz_attr_list[] = {
 		NULL
 };
 
-void compute_work_load(struct devfreq_dev_status *stats,
+static void compute_work_load(struct devfreq_dev_status *stats,
 		struct devfreq_msm_adreno_tz_data *priv,
 		struct devfreq *devfreq)
 {
@@ -524,7 +524,8 @@ static int tz_handler(struct devfreq *devfreq, unsigned int event, void *data)
 	int result;
 	struct device_node *node = devfreq->dev.parent->of_node;
 
-	if (!of_device_is_compatible(node, "qcom,kgsl-3d0"))
+	if (!(of_device_is_compatible(node, "qcom,kgsl-3d0") ||
+		of_device_is_compatible(node, "qcom,kgsl")))
 		return -EINVAL;
 
 	switch (event) {

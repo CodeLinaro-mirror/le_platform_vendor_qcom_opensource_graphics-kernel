@@ -302,7 +302,7 @@ struct adreno_device *a6xx_gmu_to_adreno(struct a6xx_gmu_device *gmu)
 #define PDC_CMD_OFFSET 4
 #define PDC_ENABLE_REG_VALUE 0x80000001
 
-void a6xx_load_rsc_ucode(struct adreno_device *adreno_dev)
+int a6xx_load_rsc_ucode(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	struct a6xx_gmu_device *gmu = to_a6xx_gmu(adreno_dev);
@@ -312,6 +312,11 @@ void a6xx_load_rsc_ucode(struct adreno_device *adreno_dev)
 		rscc = gmu->rscc_virt;
 	else
 		rscc = kgsl_regmap_virt(&device->regmap, RSCC_OFFSET_LEGACY);
+
+	if (!rscc) {
+		dev_err(GMU_PDEV_DEV(device), "Failed to get RSCC virtual address\n");
+		return -ENODEV;
+	}
 
 	/* Disable SDE clock gating */
 	_regwrite(rscc, A6XX_GPU_RSCC_RSC_STATUS0_DRV0, BIT(24));
@@ -358,6 +363,8 @@ void a6xx_load_rsc_ucode(struct adreno_device *adreno_dev)
 		_regwrite(rscc, A6XX_RSCC_SEQ_MEM_0_DRV0 + 3, 0xE9A982E2);
 		_regwrite(rscc, A6XX_RSCC_SEQ_MEM_0_DRV0 + 4, 0x0020E8A8);
 	}
+
+	return 0;
 }
 
 int a6xx_load_pdc_ucode(struct adreno_device *adreno_dev)
@@ -702,12 +709,12 @@ int a6xx_rscc_wakeup_sequence(struct adreno_device *adreno_dev)
 	/* Skip wakeup sequence if we didn't do the sleep sequence */
 	if (!test_bit(GMU_PRIV_RSCC_SLEEP_DONE, &gmu->flags))
 		return 0;
-	 /* A662, A621, A622 family have a replacement register */
+	 /* A662, A621, A622 family, A663 have a replacement register */
 	if (adreno_is_a662(adreno_dev) || adreno_is_a621(adreno_dev) ||
-				adreno_is_a622_family(adreno_dev))
+				adreno_is_a622_family(adreno_dev) ||
+				adreno_is_a663(adreno_dev))
 		gmu_core_regread(device, A662_GPU_CC_GX_DOMAIN_MISC3, &val);
-	else if (adreno_is_a660(ADRENO_DEVICE(device)) ||
-			adreno_is_a663(adreno_dev))
+	else if (adreno_is_a660(ADRENO_DEVICE(device)))
 		gmu_core_regread(device, A6XX_GPU_CC_GX_DOMAIN_MISC3, &val);
 	else
 		gmu_core_regread(device, A6XX_GPU_CC_GX_DOMAIN_MISC, &val);
@@ -817,9 +824,9 @@ static void load_tcm(struct adreno_device *adreno_dev, const u8 *src,
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	u32 tcm_offset = tcm_start + ((blk->addr - base)/sizeof(u32));
-	void __iomem *addr = kgsl_regmap_virt(&device->regmap, tcm_offset);
 
-	memcpy_toio(addr, src, blk->size);
+	kgsl_regmap_bulk_write(&device->regmap, tcm_offset, src,
+		blk->size >> 2);
 }
 
 int a6xx_gmu_load_fw(struct adreno_device *adreno_dev)
@@ -1770,6 +1777,40 @@ static int a6xx_gmu_init(struct adreno_device *adreno_dev)
 
 #define A6XX_VBIF_XIN_HALT_CTRL1_ACKS   (BIT(0) | BIT(1) | BIT(2) | BIT(3))
 
+static void _do_gbif_halt(struct kgsl_device *device, u32 reg, u32 ack_reg,
+		u32 mask, const char *client)
+{
+	u32 ack;
+	unsigned long t;
+
+	kgsl_regwrite(device, reg, mask);
+
+	t = jiffies + msecs_to_jiffies(100);
+	do {
+		kgsl_regread(device, ack_reg, &ack);
+		if ((ack & mask) == mask)
+			return;
+
+		/*
+		 * If we are attempting recovery in case of stall-on-fault
+		 * then the halt sequence will not complete as long as SMMU
+		 * is stalled.
+		 */
+		kgsl_mmu_pagefault_resume(&device->mmu, false);
+
+		usleep_range(10, 100);
+	} while (!time_after(jiffies, t));
+
+	/* Check one last time */
+	kgsl_mmu_pagefault_resume(&device->mmu, false);
+
+	kgsl_regread(device, ack_reg, &ack);
+	if ((ack & mask) == mask)
+		return;
+
+	dev_err(device->dev, "%s GBIF halt timed out\n", client);
+}
+
 static void a6xx_gmu_pwrctrl_suspend(struct adreno_device *adreno_dev)
 {
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
@@ -1801,15 +1842,15 @@ static void a6xx_gmu_pwrctrl_suspend(struct adreno_device *adreno_dev)
 
 	if (!adreno_is_a630(adreno_dev)) {
 		/* Halt GX traffic */
-		if (a6xx_gmu_gx_is_on(adreno_dev)) {
-			kgsl_regwrite(device, A6XX_RBBM_GBIF_HALT,
-				A6XX_GBIF_GX_HALT_MASK);
-			adreno_wait_for_halt_ack(device,
-					A6XX_RBBM_GBIF_HALT_ACK,
-					A6XX_GBIF_GX_HALT_MASK);
-		}
+		if (a6xx_gmu_gx_is_on(adreno_dev))
+			_do_gbif_halt(device, A6XX_RBBM_GBIF_HALT,
+				A6XX_RBBM_GBIF_HALT_ACK,
+				A6XX_GBIF_GX_HALT_MASK, "GX");
 		/* Halt CX traffic */
-		a6xx_halt_gbif(adreno_dev);
+		_do_gbif_halt(device, A6XX_GBIF_HALT, A6XX_GBIF_HALT_ACK,
+				A6XX_GBIF_CLIENT_HALT_MASK, "CX");
+		_do_gbif_halt(device, A6XX_GBIF_HALT, A6XX_GBIF_HALT_ACK,
+				A6XX_GBIF_ARB_HALT_MASK, "CX");
 		/* De-assert the halts */
 		kgsl_regwrite(device, A6XX_GBIF_HALT, 0x0);
 	}
@@ -2354,7 +2395,10 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 		if (ret)
 			goto err;
 
-		a6xx_load_rsc_ucode(adreno_dev);
+		ret = a6xx_load_rsc_ucode(adreno_dev);
+		if (ret)
+			goto err;
+
 		set_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags);
 	}
 
